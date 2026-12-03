@@ -282,6 +282,7 @@ type reportSource interface {
 	FetchEvents(ctx context.Context, login string) ([]github.Event, error)
 	FetchNotifications(ctx context.Context) ([]github.Notification, error)
 	PublicOnly() bool
+	OwnTraffic(now time.Time) github.OwnTraffic
 }
 
 // transientBackoff is the first wait between retries of a transient 5xx
@@ -356,6 +357,9 @@ func runNonInteractive(w io.Writer, client reportSource, req reportRequest) erro
 		}
 		report.AttachInbox(&rep, items)
 	}
+
+	// Last, so the counts cover every request the run made (#140).
+	report.AttachOwnTraffic(&rep, client.OwnTraffic(time.Now()).Session)
 
 	if req.json {
 		return report.RenderJSON(w, rep)

@@ -328,4 +328,50 @@ func TestOwnTrafficWithoutRecorder(t *testing.T) {
 	if got := (&Client{}).OwnTraffic(time.Now()); got != (OwnTraffic{}) {
 		t.Errorf("a Client built without New reported %+v", got)
 	}
+	var nilClient *Client
+	if got := nilClient.OwnTraffic(time.Now()); got != (OwnTraffic{}) {
+		t.Errorf("a nil Client reported %+v", got)
+	}
+}
+
+// The design's exact strings (#140): one builder for every surface.
+func TestTrafficSentence(t *testing.T) {
+	tests := []struct {
+		name  string
+		t     TrafficCounts
+		scope TrafficScope
+		span  string
+		want  string
+	}{
+		{"server errors", TrafficCounts{Requests: 41, ServerErrors: 3}, ScopeWindow, "in the last 5 min",
+			"GitHub answered 3 of your last 41 requests with a server error in the last 5 min"},
+		{"resets", TrafficCounts{Requests: 41, Resets: 2}, ScopeWindow, "in the last 5 min",
+			"GitHub reset the connection on 2 of your last 41 requests in the last 5 min"},
+		{"throttled", TrafficCounts{Requests: 41, Throttled: 2}, ScopeWindow, "in the last 5 min",
+			"GitHub throttled 2 of your last 41 requests in the last 5 min"},
+		{"two kinds", TrafficCounts{Requests: 41, ServerErrors: 2, Resets: 1}, ScopeWindow, "in the last 5 min",
+			"GitHub failed 3 of your last 41 requests in the last 5 min (2 server errors, 1 reset)"},
+		{"three kinds", TrafficCounts{Requests: 128, ServerErrors: 3, Resets: 2, Throttled: 1}, ScopeWindow, "in the last 10 min",
+			"GitHub failed 6 of your last 128 requests in the last 10 min (3 server errors, 2 resets, 1 throttled)"},
+		{"every request failed", TrafficCounts{Requests: 6, ServerErrors: 6}, ScopeWindow, "in the last 2 min",
+			"GitHub answered 6 of your last 6 requests with a server error in the last 2 min"},
+		{"run, server errors", TrafficCounts{Requests: 5, ServerErrors: 2}, ScopeRun, "",
+			"GitHub answered 2 of this run's 5 requests with a server error"},
+		{"run, one failure", TrafficCounts{Requests: 5, ServerErrors: 1}, ScopeRun, "",
+			"GitHub answered 1 of this run's 5 requests with a server error"},
+		{"run, one reset", TrafficCounts{Requests: 5, Resets: 1}, ScopeRun, "",
+			"GitHub reset the connection on 1 of this run's 5 requests"},
+		{"run, two kinds", TrafficCounts{Requests: 7, ServerErrors: 2, Resets: 1}, ScopeRun, "",
+			"GitHub failed 3 of this run's 7 requests (2 server errors, 1 reset)"},
+		{"run, its only request", TrafficCounts{Requests: 1, Throttled: 1}, ScopeRun, "",
+			"GitHub throttled this run's only request"},
+		{"what is not GitHub's side says nothing", TrafficCounts{Requests: 9, GatewayTimeouts: 2, RateLimited: 1, NoAnswer: 3}, ScopeWindow, "in the last 5 min", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.t.Sentence(tt.scope, tt.span); got != tt.want {
+				t.Errorf("Sentence =\n  %q\nwant\n  %q", got, tt.want)
+			}
+		})
+	}
 }

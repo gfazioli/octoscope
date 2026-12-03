@@ -3,8 +3,10 @@ package github
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -82,13 +84,13 @@ type Observation struct {
 // TrafficCounts tallies outcomes. Requests counts every observation except
 // a cancellation, so it is the denominator for the rest.
 type TrafficCounts struct {
-	Requests        int `json:"requests"`
-	ServerErrors    int `json:"server_errors"`
-	GatewayTimeouts int `json:"gateway_timeouts"`
-	Resets          int `json:"resets"`
-	Throttled       int `json:"throttled"`
-	RateLimited     int `json:"rate_limited"`
-	NoAnswer        int `json:"no_answer"`
+	Requests        int
+	ServerErrors    int
+	GatewayTimeouts int
+	Resets          int
+	Throttled       int
+	RateLimited     int
+	NoAnswer        int
 }
 
 // GitHubSide is the number of requests that reached GitHub and were failed
@@ -118,6 +120,61 @@ func (t *TrafficCounts) add(o Outcome) {
 	case OutcomeNoAnswer:
 		t.NoAnswer++
 	}
+}
+
+// TrafficScope says which requests a Sentence counts.
+type TrafficScope int
+
+const (
+	// ScopeWindow is the dashboard's: the requests inside OwnTrafficWindow.
+	ScopeWindow TrafficScope = iota
+	// ScopeRun is a --plain report's: every request of the run.
+	ScopeRun
+)
+
+// Sentence says what GitHub did to these requests, as plain text without
+// a full stop: "GitHub answered 3 of your last 41 requests with a server
+// error". Its subject is GitHub and its object a count, so it needs no
+// baseline and already says whose side the failures were on. span, when
+// not empty, follows the count ("in the last 5 min"). Empty when GitHub
+// failed none of the requests. The wording lives here, beside the counts,
+// so the dashboard, the error screen and the report say the same thing.
+func (t TrafficCounts) Sentence(scope TrafficScope, span string) string {
+	failed := t.GitHubSide()
+	if failed == 0 {
+		return ""
+	}
+	var n string
+	switch {
+	case scope == ScopeWindow:
+		n = fmt.Sprintf("%d of your last %d requests", failed, t.Requests)
+	case t.Requests == 1:
+		n = "this run's only request"
+	default:
+		n = fmt.Sprintf("%d of this run's %d requests", failed, t.Requests)
+	}
+	if span != "" {
+		span = " " + span
+	}
+	var kinds []string
+	if t.ServerErrors > 0 {
+		kinds = append(kinds, countOf(t.ServerErrors, "server error"))
+	}
+	if t.Resets > 0 {
+		kinds = append(kinds, countOf(t.Resets, "reset"))
+	}
+	if t.Throttled > 0 {
+		kinds = append(kinds, fmt.Sprintf("%d throttled", t.Throttled))
+	}
+	switch {
+	case len(kinds) > 1:
+		return "GitHub failed " + n + span + " (" + strings.Join(kinds, ", ") + ")"
+	case t.ServerErrors > 0:
+		return "GitHub answered " + n + " with a server error" + span
+	case t.Resets > 0:
+		return "GitHub reset the connection on " + n + span
+	}
+	return "GitHub throttled " + n + span
 }
 
 // OwnTraffic is a snapshot of the recorder: the counts inside the window
@@ -182,10 +239,11 @@ func githubSide(o Outcome) bool {
 	return o == OutcomeServerError || o == OutcomeReset || o == OutcomeThrottled
 }
 
-// OwnTraffic reports what this client's requests have met so far. A Client
-// built without New (tests) has no recorder and reports zero.
+// OwnTraffic reports what this client's requests have met so far. A nil
+// Client, or one built without New (tests), has no recorder and reports
+// zero.
 func (c *Client) OwnTraffic(now time.Time) OwnTraffic {
-	if c.traffic == nil {
+	if c == nil || c.traffic == nil {
 		return OwnTraffic{}
 	}
 	return c.traffic.snapshot(now)
