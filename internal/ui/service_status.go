@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/gfazioli/octoscope/internal/github"
 )
 
@@ -121,25 +122,57 @@ func (m *Model) requestServiceStatus(now time.Time) tea.Cmd {
 	return serviceStatusCmd()
 }
 
-// renderServiceStatusLines is the dashboard placement: nothing at all
-// while every component octoscope depends on is operational.
-func renderServiceStatusLines(st *github.ServiceStatus, width int) string {
-	if !st.Impaired() {
-		return ""
+// renderStatusGroup is the dashboard's slot for GitHub's health: #119's
+// banner and own traffic's sentence (#140), as one group under at most
+// one ⚠. Nothing at all while every component octoscope depends on is
+// operational and the sentence is empty.
+//
+// With an incident on the page, the sentence sits under its banner
+// without a glyph of its own — one alarm for one event — and above the
+// incident note: what GitHub says, what GitHub did to you, where to read
+// more. No causal word joins them; the page may be reporting something
+// else. silent adds the status-page note under a sentence on its own.
+//
+// Every row is wrapped to the width with a hanging indent: five impaired
+// components produce a 90-column headline, which used to run straight
+// past a narrow terminal's edge, and a continuation that fell back to
+// column 0 would give the group two left edges.
+func renderStatusGroup(st *github.ServiceStatus, sentence string, silent bool, width int) string {
+	if width < 20 {
+		width = 20
 	}
-	w := width
-	if w < 20 {
-		w = 20
+	var rows []string
+	switch {
+	case st.Impaired():
+		rows = append(rows, hangingBlock(warnStyle, "⚠ ", st.Headline(), width))
+		if sentence != "" {
+			rows = append(rows, hangingBlock(warnStyle, "  ", sentence, width))
+		}
+		if note := serviceIncidentNote(st); note != "" {
+			rows = append(rows, hangingBlock(mutedStyle, "  ", note, width))
+		}
+	case sentence != "":
+		rows = append(rows, hangingBlock(warnStyle, "⚠ ", sentence, width))
+		if silent {
+			rows = append(rows, hangingBlock(mutedStyle, "  ", ownTrafficStatusNote, width))
+		}
 	}
-	// Width, not Render: five impaired components produce a 90-column
-	// headline, which used to run straight past a narrow terminal's edge
-	// because only the incident note below it was ever wrapped.
-	line := warnStyle.Width(w).Render("⚠ " + st.Headline())
+	return strings.Join(rows, "\n")
+}
 
-	if note := serviceIncidentNote(st); note != "" {
-		line += "\n" + mutedStyle.Width(w).Render("  "+note)
+// hangingBlock wraps text at width-2 and hangs every row after the first
+// two columns in, with lead (the glyph and its space, or two spaces) in
+// the first row's gutter.
+func hangingBlock(style lipgloss.Style, lead, text string, width int) string {
+	rows := strings.Split(style.Width(width-2).Render(text), "\n")
+	for i, row := range rows {
+		if i == 0 {
+			rows[i] = style.Render(lead) + row
+		} else {
+			rows[i] = "  " + row
+		}
 	}
-	return line
+	return strings.Join(rows, "\n")
 }
 
 // serviceIncidentNote is the incident context, as plain text.
@@ -203,9 +236,13 @@ func serviceStatusExplains(r github.FetchErrorReason) bool {
 // advice, because the one thing worth reading here is that the tool in
 // front of them is probably fine.
 //
+// evidence, when not empty, is own traffic's count (#140): it goes in
+// between the conclusion and the incident note, as what GitHub did to
+// this session's own requests, and adds no second conclusion.
+//
 // Returns "" when there is nothing to add, so the caller can append
 // unconditionally.
-func serviceStatusDetail(st *github.ServiceStatus) string {
+func serviceStatusDetail(st *github.ServiceStatus, evidence string) string {
 	if !st.Impaired() {
 		return ""
 	}
@@ -217,6 +254,9 @@ func serviceStatusDetail(st *github.ServiceStatus) string {
 	// every component claims that state for all of them.
 	out := "⚠ Very likely not octoscope — GitHub reports " + st.Describe() +
 		" right now, which affects " + joinAffects(affects) + "."
+	if evidence != "" {
+		out += " " + evidence + "."
+	}
 	if note := serviceIncidentNote(st); note != "" {
 		out += " " + note
 	}
