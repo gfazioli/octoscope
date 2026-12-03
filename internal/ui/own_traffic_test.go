@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -23,6 +24,11 @@ func trafficWith(requests, failed int, ago time.Duration) func(time.Time) github
 		}
 		return t
 	}
+}
+
+// answered stands in a status-page answer asked for and received at at.
+func answered(m *Model, st *github.ServiceStatus, at time.Time) {
+	m.serviceStatus, m.serviceStatusAt, m.serviceStatusAskedAt = st, at, at
 }
 
 // The wiring, not the function: the moment own traffic crosses the line,
@@ -109,20 +115,29 @@ func TestStatusPageSilent(t *testing.T) {
 	}{
 		{"never answered", func(m *Model) {}, false},
 		{"answered clean after the first failure", func(m *Model) {
-			m.serviceStatus, m.serviceStatusAt = healthyStatus(), now.Add(-time.Minute)
+			answered(m, healthyStatus(), now.Add(-time.Minute))
 		}, true},
 		{"answered clean before the trouble began", func(m *Model) {
-			m.serviceStatus, m.serviceStatusAt = healthyStatus(), now.Add(-5*time.Minute)
+			answered(m, healthyStatus(), now.Add(-5*time.Minute))
+		}, false},
+		{"asked before the trouble, answered after it", func(m *Model) {
+			answered(m, healthyStatus(), now.Add(-time.Minute))
+			m.serviceStatusAskedAt = now.Add(-3 * time.Minute)
+		}, false},
+		{"an incident still open, its components operational again", func(m *Model) {
+			st := healthyStatus()
+			st.Incidents = []github.ServiceIncident{{Name: "Incident with API Requests", Status: "monitoring"}}
+			answered(m, st, now.Add(-time.Minute))
 		}, false},
 		{"the fetch failed", func(m *Model) {
-			m.serviceStatus, m.serviceStatusAt = nil, now.Add(-time.Minute)
+			answered(m, nil, now.Add(-time.Minute))
 		}, false},
 		{"opted out", func(m *Model) {
 			m.checkServiceStatus = false
-			m.serviceStatus, m.serviceStatusAt = healthyStatus(), now.Add(-time.Minute)
+			answered(m, healthyStatus(), now.Add(-time.Minute))
 		}, false},
 		{"an incident", func(m *Model) {
-			m.serviceStatus, m.serviceStatusAt = impairedStatus(), now.Add(-time.Minute)
+			answered(m, impairedStatus(), now.Add(-time.Minute))
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -171,11 +186,11 @@ func TestDashboardShowsOwnTrafficInEachState(t *testing.T) {
 			[]string{"⚠ " + sentence},
 			[]string{ownTrafficStatusNote, "GitHub reports"}},
 		{"silent: asked after the trouble began", func(m *Model) {
-			m.serviceStatus, m.serviceStatusAt = healthyStatus(), m.clock
+			answered(m, healthyStatus(), m.clock)
 		}, []string{"⚠ " + sentence, ownTrafficStatusNote},
 			[]string{"GitHub reports"}},
 		{"impaired: one group under the banner's glyph", func(m *Model) {
-			m.serviceStatus, m.serviceStatusAt = impairedStatus(), m.clock
+			answered(m, impairedStatus(), m.clock)
 		}, []string{"⚠ GitHub reports Pull Requests partially down", sentence, "Incident with Actions and Pull Requests"},
 			[]string{ownTrafficStatusNote}},
 	} {
@@ -254,12 +269,12 @@ func TestErrorScreenNote(t *testing.T) {
 		{"server error, page unknown", github.ReasonServer, func(m *Model) {},
 			"⚠ Not your connection — " + sentence + "."},
 		{"server error, page silent", github.ReasonServer, func(m *Model) {
-			m.serviceStatus, m.serviceStatusAt = healthyStatus(), m.clock
+			answered(m, healthyStatus(), m.clock)
 		}, "⚠ Not your connection — " + sentence + ". " + ownTrafficStatusNote + "."},
 		{"network error: no lead that contradicts the title", github.ReasonNetwork, func(m *Model) {},
 			"⚠ " + sentence + "."},
 		{"incident: the count goes in as evidence", github.ReasonServer, func(m *Model) {
-			m.serviceStatus, m.serviceStatusAt = impairedStatus(), m.clock
+			answered(m, impairedStatus(), m.clock)
 		}, "⚠ Very likely not octoscope — GitHub reports Pull Requests partially down, API Requests degraded right now, which affects the PRs tab and everything octoscope shows. " +
 			sentence + ". Incident with Actions and Pull Requests · investigating · https://stspg.io/abc123"},
 		{"a rejected token gets no block", github.ReasonAuth, func(m *Model) {}, ""},
@@ -295,5 +310,39 @@ func TestErrorScreenCarriesOwnTraffic(t *testing.T) {
 	}
 	if n := strings.Count(out, "⚠"); n != 1 {
 		t.Errorf("%d warning glyphs on the error screen, want 1:\n%s", n, out)
+	}
+}
+
+// The status command stamps when it asked before the request leaves, and
+// Update keeps that stamp: an answer asked for before the first failure
+// cannot make the page "silent" about it, however late it lands.
+func TestStatusAnswerKeepsWhenItWasAsked(t *testing.T) {
+	var calledAt time.Time
+	msg := statusFetchCmd(func(context.Context) (*github.ServiceStatus, error) {
+		calledAt = time.Now()
+		time.Sleep(5 * time.Millisecond)
+		return healthyStatus(), nil
+	})().(serviceStatusMsg)
+	if msg.askedAt.IsZero() || msg.askedAt.After(calledAt) {
+		t.Fatalf("askedAt = %v, want a stamp at or before the fetch began (%v)", msg.askedAt, calledAt)
+	}
+
+	now := time.Now()
+	ot := trafficWith(40, 3, time.Minute)(now)
+	for _, tc := range []struct {
+		name  string
+		asked time.Time
+		want  bool
+	}{
+		{"asked before the first failure", now.Add(-2 * time.Minute), false},
+		{"asked after it", now.Add(-30 * time.Second), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newStatusTestModel(t)
+			updated, _ := m.Update(serviceStatusMsg{st: healthyStatus(), askedAt: tc.asked})
+			if got := updated.(Model).statusPageSilent(ot, now); got != tc.want {
+				t.Errorf("statusPageSilent = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

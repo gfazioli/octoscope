@@ -309,13 +309,16 @@ func outcomeOfStatus(code int, h http.Header, latency time.Duration) outcome {
 }
 
 // outcomeOfErr maps a transport failure through classifyErr, so the two
-// cannot disagree on what a peer reset looks like: with no status to go
-// on, a ReasonServer here is the HTTP/2 class.
+// cannot disagree on what a peer reset looks like. With no status to go
+// on, a ReasonServer is either the HTTP/2 class, GitHub dropping the
+// request, or a proxy's own status line: Go reports a CONNECT a proxy
+// refused as an error whose text is the proxy's status ("Bad Gateway"),
+// and that request never reached GitHub. Only the first is a reset.
 func outcomeOfErr(ctx context.Context, err error) outcome {
 	if errors.Is(err, context.Canceled) || ctx.Err() == context.Canceled {
 		return outcomeCanceled
 	}
-	if classifyErr(ctx, err) == ReasonServer {
+	if classifyErr(ctx, err) == ReasonServer && http2PeerError(strings.ToLower(err.Error())) {
 		return outcomeReset
 	}
 	return outcomeNoAnswer

@@ -354,6 +354,9 @@ type Model struct {
 	checkServiceStatus bool
 	serviceStatus      *github.ServiceStatus
 	serviceStatusAt    time.Time
+	// serviceStatusAskedAt is when the answer on hand was asked for. Only
+	// own traffic reads it (#140): see serviceStatusMsg.
+	serviceStatusAskedAt time.Time
 
 	// serviceStatusInFlight is the guard serviceStatusAt cannot be: that
 	// clock records when an answer arrived, so it says nothing about a
@@ -1438,6 +1441,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// string of failures cannot turn into a poll.
 		m.serviceStatus = msg.st
 		m.serviceStatusAt = time.Now()
+		m.serviceStatusAskedAt = msg.askedAt
 		m.serviceStatusInFlight = false
 		return m, nil
 
