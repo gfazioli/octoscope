@@ -60,10 +60,10 @@ func TestServiceStatusRendersNothingWhileHealthy(t *testing.T) {
 		"fetched, clean": healthyStatus(),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := renderServiceStatusLines(st, 100); got != "" {
+			if got := renderStatusGroup(st, "", false, 100); got != "" {
 				t.Errorf("dashboard rendered %q, want nothing", got)
 			}
-			if got := serviceStatusDetail(st); got != "" {
+			if got := serviceStatusDetail(st, ""); got != "" {
 				t.Errorf("error screen appended %q, want nothing", got)
 			}
 		})
@@ -71,7 +71,7 @@ func TestServiceStatusRendersNothingWhileHealthy(t *testing.T) {
 }
 
 func TestServiceStatusBannerNamesTheComponentsAndTheIncident(t *testing.T) {
-	out := ansi.Strip(renderServiceStatusLines(impairedStatus(), 100))
+	out := ansi.Strip(renderStatusGroup(impairedStatus(), "", false, 100))
 	for _, want := range []string{
 		"GitHub reports Pull Requests partially down",
 		"Pull Requests", "API Requests",
@@ -87,7 +87,7 @@ func TestServiceStatusBannerNamesTheComponentsAndTheIncident(t *testing.T) {
 // The error screen is the half that does the real work: it has to say
 // the problem is not octoscope, and say what the user would notice.
 func TestServiceStatusDetailBlamesGitHubExplicitly(t *testing.T) {
-	got := serviceStatusDetail(impairedStatus())
+	got := serviceStatusDetail(impairedStatus(), "")
 	for _, want := range []string{
 		"Very likely not octoscope",
 		"Pull Requests partially down, API Requests degraded",
@@ -466,7 +466,7 @@ func TestTheBannerWrapsToTheAvailableWidth(t *testing.T) {
 	st := &github.ServiceStatus{Affected: affected}
 
 	const width = 60
-	out := ansi.Strip(renderServiceStatusLines(st, width))
+	out := ansi.Strip(renderStatusGroup(st, "", false, width))
 	for _, line := range strings.Split(out, "\n") {
 		if n := len([]rune(line)); n > width {
 			t.Errorf("a %d-column line overflowed a %d-column budget: %q", n, width, line)

@@ -84,7 +84,8 @@ func (m Model) View() string {
 		// is not octoscope" is the line worth reading first. Adds
 		// nothing at all when GitHub is healthy, so the existing message
 		// is left exactly as it was.
-		if note := serviceStatusDetail(m.visibleServiceStatus()); note != "" && serviceStatusExplains(m.errReason) {
+		// Own traffic's count (#140) joins it in the same block.
+		if note := m.errorScreenNote(); note != "" {
 			body += "\n\n" + warnStyle.Width(computeAvailable(m.width)).Render(note)
 		}
 		return outerStyle.Render(
@@ -124,8 +125,9 @@ func (m Model) View() string {
 	// never shifts, same discipline as the sponsor splash.
 	// GitHub's own status (#119), above the update hint because "GitHub
 	// is down" outranks "a newer octoscope exists". Renders nothing at
-	// all while everything octoscope depends on is operational.
-	if line := renderServiceStatusLines(m.visibleServiceStatus(), available); line != "" {
+	// all while everything octoscope depends on is operational. Own
+	// traffic (#140) shares the slot: see renderStatusGroup.
+	if line := m.statusGroup(available); line != "" {
 		b.WriteString(line)
 		b.WriteString("\n")
 	}

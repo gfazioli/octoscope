@@ -360,6 +360,11 @@ type Model struct {
 	// request already on the wire. Pre-set by NewModel for the one-shot
 	// Init issues, exactly as loading is. See requestServiceStatus.
 	serviceStatusInFlight bool
+
+	// ownTraffic reads what the session's own requests have met (#140).
+	// The client's method in production; a field so a test can stand in
+	// a recorder's answer without a network. See own_traffic.go.
+	ownTraffic func(now time.Time) github.OwnTraffic
 }
 
 // toastDuration is how long a transient footer toast stays visible
@@ -639,6 +644,7 @@ func NewModel(client *github.Client, version string, opts Options) Model {
 
 	m := Model{
 		client:       client,
+		ownTraffic:   client.OwnTraffic,
 		loading:      true,
 		interval:     interval,
 		compact:      opts.Compact,
@@ -1413,6 +1419,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// was scrolled to can lie past the end of a shorter one.
 			syncWhatsNewViewport(&m)
 			m.whatsNewVP.GotoTop()
+		}
+		// Own traffic speaks first and the status page attributes it
+		// (#140): the moment GitHub starts failing this session's own
+		// requests, ask the page whose problem it is, rather than wait
+		// for a dashboard fetch to fail outright — a retried 502 never
+		// does. requestServiceStatus's TTL and in-flight flag keep this
+		// from polling while the signal lasts.
+		if _, on := m.visibleOwnTraffic(m.clock); on {
+			return m, tea.Batch(clockTickCmd(), m.requestServiceStatus(m.clock))
 		}
 		return m, clockTickCmd()
 
