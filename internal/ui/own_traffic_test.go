@@ -273,6 +273,14 @@ func TestErrorScreenNote(t *testing.T) {
 		}, "⚠ Not your connection — " + sentence + ". " + ownTrafficStatusNote + "."},
 		{"network error: no lead that contradicts the title", github.ReasonNetwork, func(m *Model) {},
 			"⚠ " + sentence + "."},
+		{"server error, but a request in the window got no answer", github.ReasonServer, func(m *Model) {
+			base := m.ownTraffic
+			m.ownTraffic = func(now time.Time) github.OwnTraffic {
+				t := base(now)
+				t.Recent.NoAnswer = 1
+				return t
+			}
+		}, "⚠ " + sentence + "."},
 		{"incident: the count goes in as evidence", github.ReasonServer, func(m *Model) {
 			answered(m, impairedStatus(), m.clock)
 		}, "⚠ Very likely not octoscope — GitHub reports Pull Requests partially down, API Requests degraded right now, which affects the PRs tab and everything octoscope shows. " +

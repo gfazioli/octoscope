@@ -78,23 +78,34 @@ func ownTrafficSpan(first, now time.Time, long bool) string {
 	return fmt.Sprintf("in the last %d min", minutes)
 }
 
-// ownTrafficSentence is the sentence while own traffic is over the line,
-// or "", and whether the status page is silent about it. long spells
-// "minutes" out, for the error screen's prose.
-func (m Model) ownTrafficSentence(long bool) (sentence string, silent bool) {
+// ownTrafficNote is what own traffic has to say at this moment.
+type ownTrafficNote struct {
+	sentence string // "" while own traffic is under the line
+	silent   bool   // the status page was asked after, and reports nothing
+	// reached: every request in the window got an answer or a reset from
+	// GitHub. One that got nothing leaves the connection in question.
+	reached bool
+}
+
+// ownTrafficNow reads own traffic for the screen. long spells "minutes"
+// out, for the error screen's prose.
+func (m Model) ownTrafficNow(long bool) ownTrafficNote {
 	ot, on := m.visibleOwnTraffic(m.clock)
 	if !on {
-		return "", false
+		return ownTrafficNote{}
 	}
-	return ot.Recent.Sentence(github.ScopeWindow, ownTrafficSpan(ot.FirstProblem, m.clock, long)),
-		m.statusPageSilent(ot, m.clock)
+	return ownTrafficNote{
+		sentence: ot.Recent.Sentence(github.ScopeWindow, ownTrafficSpan(ot.FirstProblem, m.clock, long)),
+		silent:   m.statusPageSilent(ot, m.clock),
+		reached:  ot.Recent.NoAnswer == 0,
+	}
 }
 
 // statusGroup feeds renderStatusGroup from the model: the status page
 // as #119 shows it, and the sentence while own traffic is over the line.
 func (m Model) statusGroup(width int) string {
-	sentence, silent := m.ownTrafficSentence(false)
-	return renderStatusGroup(m.visibleServiceStatus(), sentence, silent, width)
+	n := m.ownTrafficNow(false)
+	return renderStatusGroup(m.visibleServiceStatus(), n.sentence, n.silent, width)
 }
 
 // errorScreenNote is the error screen's one warn block about GitHub's
@@ -105,28 +116,31 @@ func (m Model) statusGroup(width int) string {
 //
 // With an incident on the page the count goes in as evidence inside
 // #119's sentence, which keeps the conclusion. Without one, "Not your
-// connection" leads only when the failed fetch was itself a server error:
-// an answer came back, so the network reached GitHub. Under a network
-// error the last attempt got no answer, and that lead would contradict
-// the title, so the block states the count and stops.
+// connection" leads only when the failed fetch was itself a server error
+// and every request in the window reached GitHub: an answer came back, so
+// the network did. Under a network error the last attempt got no answer,
+// and that lead would contradict the title; a request in the window that
+// got none (a proxy refusing the CONNECT is filed with server errors by
+// classifyErr) leaves the connection in question. Either way the block
+// states the count and stops.
 func (m Model) errorScreenNote() string {
 	if !serviceStatusExplains(m.errReason) {
 		return ""
 	}
 	st := m.visibleServiceStatus()
-	sentence, silent := m.ownTrafficSentence(true)
+	n := m.ownTrafficNow(true)
 	if st != nil {
-		return serviceStatusDetail(st, sentence)
+		return serviceStatusDetail(st, n.sentence)
 	}
-	if sentence == "" {
+	if n.sentence == "" {
 		return ""
 	}
 	out := "⚠ "
-	if m.errReason == github.ReasonServer {
+	if m.errReason == github.ReasonServer && n.reached {
 		out += "Not your connection — "
 	}
-	out += sentence + "."
-	if silent {
+	out += n.sentence + "."
+	if n.silent {
 		out += " " + ownTrafficStatusNote + "."
 	}
 	return out

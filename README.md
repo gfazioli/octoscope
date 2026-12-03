@@ -547,8 +547,10 @@ visibility column only appears when there is a mix to distinguish.
   when a fetch fails, octoscope asks githubstatus.com whether a problem
   is GitHub's, and says so instead of leaving you to guess. Silent while GitHub is healthy, silent if the
   status page can't be reached, and quiet about incidents that don't
-  touch anything octoscope uses. Never polls. Opt out with
-  `check_service_status = false`.
+  touch anything octoscope uses. It does not poll: it asks at launch, on
+  a manual refresh, after a failed fetch, while a warning is on screen,
+  and while GitHub is failing octoscope's own requests (below), at most
+  every two minutes. Opt out with `check_service_status = false`.
 - **GitHub failing your own requests** (v0.42.0+) — a status page lags,
   and a partial outage is sometimes never posted. So octoscope counts what
   its own requests to `api.github.com` meet, and when GitHub fails two or

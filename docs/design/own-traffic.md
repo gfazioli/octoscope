@@ -66,8 +66,12 @@ Three of the exclusions are the point of the design:
   never have left the machine. That includes a proxy refusing the
   `CONNECT`: Go reports it as an error whose text is the proxy's status
   ("Bad Gateway"), which `classifyErr` files with server errors for the
-  retry's sake, but the request never reached GitHub. Only an HTTP/2
-  error from the peer counts as a reset.
+  retry's sake, but the request never reached GitHub; and net/http's own
+  HTTP/2 errors (`http2: client connection lost`, `… force closed`,
+  `… could not be established`). Only an HTTP/2 error from the peer — a
+  stream error "received from peer", or a GOAWAY — counts as a reset,
+  matched before the rest of the text, since "stream ID 401" is not a
+  401.
 
 An answer that is not already a failure is recorded when its body ends,
 not when its headers arrive, because HTTP/2 delivers a reset that lands
@@ -113,9 +117,12 @@ The error screen carries one warn block about GitHub's health, gated like
 #119's on a failure an outage could cause: a rejected token or a spent
 budget already says what happened. Without an incident on the page the
 block leads with *Not your connection —* only when the failed fetch was
-itself a server error, because an answer came back and the network
-reached GitHub. Under a network error the last attempt got no answer, and
-that lead would contradict the title.
+itself a server error and every request in the window got an answer or a
+reset from GitHub: then the network did reach it. Under a network error
+the last attempt got no answer, and that lead would contradict the title;
+a request in the window that got none (a proxy refusing the `CONNECT` is
+filed with server errors by `classifyErr`) leaves the connection in
+question.
 
 ## Scripting
 

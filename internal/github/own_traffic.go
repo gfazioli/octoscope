@@ -308,20 +308,35 @@ func outcomeOfStatus(code int, h http.Header, latency time.Duration) outcome {
 	return outcomeAnswered
 }
 
-// outcomeOfErr maps a transport failure through classifyErr, so the two
-// cannot disagree on what a peer reset looks like. With no status to go
-// on, a ReasonServer is either the HTTP/2 class, GitHub dropping the
-// request, or a proxy's own status line: Go reports a CONNECT a proxy
-// refused as an error whose text is the proxy's status ("Bad Gateway"),
-// and that request never reached GitHub. Only the first is a reset.
+// outcomeOfErr maps a transport failure. It asks a narrower question
+// than classifyErr, which decides what is worth a retry: did GitHub drop
+// this request? Only an HTTP/2 error that came from the peer says so.
+// Everything else that reads like a server error is this side's: a
+// connection net/http closed, lost or could not establish ("http2: client
+// ..."), or a proxy refusing the CONNECT, which Go reports as an error
+// whose text is the proxy's status ("Bad Gateway"). Those never reached
+// GitHub, or cannot say they did.
 func outcomeOfErr(ctx context.Context, err error) outcome {
 	if errors.Is(err, context.Canceled) || ctx.Err() == context.Canceled {
 		return outcomeCanceled
 	}
-	if classifyErr(ctx, err) == ReasonServer && http2PeerError(strings.ToLower(err.Error())) {
+	if errors.Is(err, context.DeadlineExceeded) || ctx.Err() == context.DeadlineExceeded {
+		return outcomeNoAnswer
+	}
+	if peerReset(err) {
 		return outcomeReset
 	}
 	return outcomeNoAnswer
+}
+
+// peerReset reports whether err is GitHub dropping the request over
+// HTTP/2, in net/http's own words: a RST_STREAM is a stream error
+// "received from peer", and every GOAWAY error names the server's GOAWAY.
+// Matched before anything else in the text, because a stream number can
+// read like a status: "stream ID 401" is not a 401.
+func peerReset(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "received from peer") || strings.Contains(msg, "goaway")
 }
 
 // observedBody calls finish exactly once: at the end of the stream, at
