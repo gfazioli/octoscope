@@ -48,6 +48,9 @@ type Client struct {
 	// another `octoscope <user>` never paints a dashboard that is not its
 	// own. Derived once in New; the token itself is never stored.
 	cacheKey string
+	// traffic records what every request through the shared transport
+	// met (#140). Nil on a Client built without New, which reports zero.
+	traffic *trafficRecorder
 	// commitCounts is config commit_counts (#70). Atomic because the
 	// settings panel flips it from the update loop while FetchStats may
 	// be reading it on a fetch goroutine — the write/read pair Codex
@@ -713,6 +716,10 @@ func New(login string, opts Options) (*Client, error) {
 	}
 	hc := *base
 	hc.CheckRedirect = sameHostRedirects
+	// Every GraphQL and REST request passes through this one transport,
+	// so watching it sees all of octoscope's own traffic and nothing else.
+	traffic := &trafficRecorder{}
+	hc.Transport = newObservingTransport(hc.Transport, traffic)
 	c := &Client{
 		gql:           githubv4.NewClient(&hc),
 		rest:          &hc,
@@ -721,6 +728,7 @@ func New(login string, opts Options) (*Client, error) {
 		login:         login,
 		publicOnly:    opts.PublicOnly,
 		cacheKey:      cacheKey(token, login),
+		traffic:       traffic,
 	}
 	c.commitCounts.Store(opts.CommitCounts)
 	return c, nil
