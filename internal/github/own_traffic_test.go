@@ -27,18 +27,18 @@ func TestOutcomeOfStatus(t *testing.T) {
 		code    int
 		header  http.Header
 		latency time.Duration
-		want    Outcome
+		want    outcome
 	}{
-		{"ok", 200, nil, time.Second, OutcomeAnswered},
-		{"not found is an answer", 404, nil, time.Second, OutcomeAnswered},
-		{"fast 502 is GitHub failing", 502, nil, 300 * time.Millisecond, OutcomeServerError},
-		{"503 just under the clock", 503, nil, gatewayClock - time.Millisecond, OutcomeServerError},
-		{"502 at the clock is the query's weight", 502, nil, gatewayClock, OutcomeGatewayTimeout},
-		{"502 as measured on the dashboard query", 502, nil, 10700 * time.Millisecond, OutcomeGatewayTimeout},
-		{"secondary throttle", 403, h("Retry-After", "60"), time.Second, OutcomeThrottled},
-		{"429", 429, nil, time.Second, OutcomeThrottled},
-		{"hourly budget spent", 403, h("X-RateLimit-Remaining", "0"), time.Second, OutcomeRateLimited},
-		{"scope 403 is an answer", 403, h("X-RateLimit-Remaining", "4000"), time.Second, OutcomeAnswered},
+		{"ok", 200, nil, time.Second, outcomeAnswered},
+		{"not found is an answer", 404, nil, time.Second, outcomeAnswered},
+		{"fast 502 is GitHub failing", 502, nil, 300 * time.Millisecond, outcomeServerError},
+		{"503 just under the clock", 503, nil, gatewayClock - time.Millisecond, outcomeServerError},
+		{"502 at the clock is the query's weight", 502, nil, gatewayClock, outcomeGatewayTimeout},
+		{"502 as measured on the dashboard query", 502, nil, 10700 * time.Millisecond, outcomeGatewayTimeout},
+		{"secondary throttle", 403, h("Retry-After", "60"), time.Second, outcomeThrottled},
+		{"429", 429, nil, time.Second, outcomeThrottled},
+		{"hourly budget spent", 403, h("X-RateLimit-Remaining", "0"), time.Second, outcomeRateLimited},
+		{"scope 403 is an answer", 403, h("X-RateLimit-Remaining", "4000"), time.Second, outcomeAnswered},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -58,15 +58,15 @@ func TestOutcomeOfErr(t *testing.T) {
 		name string
 		ctx  context.Context
 		err  error
-		want Outcome
+		want outcome
 	}{
-		{"our own cancellation", context.Background(), context.Canceled, OutcomeCanceled},
-		{"a cancelled context, wrapped", canceled, errors.New("Post \"https://api.github.com/graphql\": context canceled"), OutcomeCanceled},
-		{"stream reset by GitHub", context.Background(), errors.New("stream error: stream ID 3; CANCEL; received from peer"), OutcomeReset},
-		{"GOAWAY", context.Background(), errors.New("http2: server sent GOAWAY and closed the connection"), OutcomeReset},
-		{"no DNS", context.Background(), errors.New("dial tcp: lookup api.github.com: no such host"), OutcomeNoAnswer},
-		{"our deadline", expired, context.DeadlineExceeded, OutcomeNoAnswer},
-		{"unrecognised", context.Background(), errors.New("something else"), OutcomeNoAnswer},
+		{"our own cancellation", context.Background(), context.Canceled, outcomeCanceled},
+		{"a cancelled context, wrapped", canceled, errors.New("Post \"https://api.github.com/graphql\": context canceled"), outcomeCanceled},
+		{"stream reset by GitHub", context.Background(), errors.New("stream error: stream ID 3; CANCEL; received from peer"), outcomeReset},
+		{"GOAWAY", context.Background(), errors.New("http2: server sent GOAWAY and closed the connection"), outcomeReset},
+		{"no DNS", context.Background(), errors.New("dial tcp: lookup api.github.com: no such host"), outcomeNoAnswer},
+		{"our deadline", expired, context.DeadlineExceeded, outcomeNoAnswer},
+		{"unrecognised", context.Background(), errors.New("something else"), outcomeNoAnswer},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -202,10 +202,10 @@ func TestObservingTransportIgnoresItsOwnCancellation(t *testing.T) {
 func TestTrafficWindowForgetsButSessionKeeps(t *testing.T) {
 	rec := &trafficRecorder{}
 	t0 := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
-	rec.record(Observation{At: t0, Outcome: OutcomeServerError})
-	rec.record(Observation{At: t0.Add(4 * time.Minute), Outcome: OutcomeAnswered})
-	rec.record(Observation{At: t0.Add(6 * time.Minute), Outcome: OutcomeReset})
-	rec.record(Observation{At: t0.Add(7 * time.Minute), Outcome: OutcomeCanceled})
+	rec.record(observation{at: t0, outcome: outcomeServerError})
+	rec.record(observation{at: t0.Add(4 * time.Minute), outcome: outcomeAnswered})
+	rec.record(observation{at: t0.Add(6 * time.Minute), outcome: outcomeReset})
+	rec.record(observation{at: t0.Add(7 * time.Minute), outcome: outcomeCanceled})
 
 	at := t0.Add(OwnTrafficWindow + time.Minute) // the first 502 has left the window
 	got := rec.snapshot(at)
@@ -215,8 +215,8 @@ func TestTrafficWindowForgetsButSessionKeeps(t *testing.T) {
 	if got.Recent.Requests != 2 || got.Recent.GitHubSide() != 1 {
 		t.Errorf("recent = %+v, want the reset and the answer only", got.Recent)
 	}
-	if want := t0.Add(6 * time.Minute); !got.FirstProblem.Equal(want) || !got.LastProblem.Equal(want) {
-		t.Errorf("problem span = %v..%v, want both at %v", got.FirstProblem, got.LastProblem, want)
+	if want := t0.Add(6 * time.Minute); !got.FirstProblem.Equal(want) {
+		t.Errorf("FirstProblem = %v, want %v: the 502 before it has left the window", got.FirstProblem, want)
 	}
 	if empty := rec.snapshot(t0.Add(time.Hour)); empty.Recent != (TrafficCounts{}) || !empty.FirstProblem.IsZero() {
 		t.Errorf("an hour later the window still holds %+v", empty.Recent)
@@ -227,7 +227,7 @@ func TestTrafficRecorderIsBounded(t *testing.T) {
 	rec := &trafficRecorder{}
 	now := time.Now()
 	for i := 0; i < ownTrafficCap+50; i++ {
-		rec.record(Observation{At: now, Outcome: OutcomeAnswered})
+		rec.record(observation{at: now, outcome: outcomeAnswered})
 	}
 	if len(rec.recent) != ownTrafficCap {
 		t.Errorf("kept %d observations, want the cap %d", len(rec.recent), ownTrafficCap)

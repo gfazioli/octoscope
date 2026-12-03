@@ -160,16 +160,17 @@ func renderStatusGroup(st *github.ServiceStatus, sentence string, silent bool, w
 	return strings.Join(rows, "\n")
 }
 
-// hangingBlock wraps text at width-2 and hangs every row after the first
-// two columns in, with lead (the glyph and its space, or two spaces) in
-// the first row's gutter.
+// hangingBlock wraps text at width-2 (wrapTo, which trims the space a
+// line broke on) and hangs every row after the first two columns in, with
+// lead (the glyph and its space, or two spaces) in the first row's
+// gutter.
 func hangingBlock(style lipgloss.Style, lead, text string, width int) string {
-	rows := strings.Split(style.Width(width-2).Render(text), "\n")
+	rows := strings.Split(wrapTo(text, width-2), "\n")
 	for i, row := range rows {
 		if i == 0 {
-			rows[i] = style.Render(lead) + row
+			rows[i] = style.Render(lead + row)
 		} else {
-			rows[i] = "  " + row
+			rows[i] = "  " + style.Render(row)
 		}
 	}
 	return strings.Join(rows, "\n")

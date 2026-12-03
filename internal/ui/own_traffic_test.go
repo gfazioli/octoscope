@@ -20,7 +20,6 @@ func trafficWith(requests, failed int, ago time.Duration) func(time.Time) github
 		t.Session = t.Recent
 		if failed > 0 {
 			t.FirstProblem = now.Add(-ago)
-			t.LastProblem = now
 		}
 		return t
 	}
@@ -100,37 +99,37 @@ func TestVisibleOwnTrafficGates(t *testing.T) {
 // Silent means the page was asked after the trouble began and reports
 // nothing. An all-clear from before the first failure, a failed fetch
 // and an opted-out session all mean nobody can say.
-func TestStatusPageFor(t *testing.T) {
+func TestStatusPageSilent(t *testing.T) {
 	now := time.Now()
 	ot := trafficWith(40, 3, 2*time.Minute)(now)
 	for _, tc := range []struct {
 		name  string
 		setup func(*Model)
-		want  statusPage
+		want  bool
 	}{
-		{"never answered", func(m *Model) {}, statusPageUnknown},
+		{"never answered", func(m *Model) {}, false},
 		{"answered clean after the first failure", func(m *Model) {
 			m.serviceStatus, m.serviceStatusAt = healthyStatus(), now.Add(-time.Minute)
-		}, statusPageSilent},
+		}, true},
 		{"answered clean before the trouble began", func(m *Model) {
 			m.serviceStatus, m.serviceStatusAt = healthyStatus(), now.Add(-5*time.Minute)
-		}, statusPageUnknown},
+		}, false},
 		{"the fetch failed", func(m *Model) {
 			m.serviceStatus, m.serviceStatusAt = nil, now.Add(-time.Minute)
-		}, statusPageUnknown},
+		}, false},
 		{"opted out", func(m *Model) {
 			m.checkServiceStatus = false
 			m.serviceStatus, m.serviceStatusAt = healthyStatus(), now.Add(-time.Minute)
-		}, statusPageUnknown},
+		}, false},
 		{"an incident", func(m *Model) {
 			m.serviceStatus, m.serviceStatusAt = impairedStatus(), now.Add(-time.Minute)
-		}, statusPageImpaired},
+		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := newStatusTestModel(t)
 			tc.setup(&m)
-			if got := m.statusPageFor(ot, now); got != tc.want {
-				t.Errorf("statusPageFor = %v, want %v", got, tc.want)
+			if got := m.statusPageSilent(ot, now); got != tc.want {
+				t.Errorf("statusPageSilent = %v, want %v", got, tc.want)
 			}
 		})
 	}

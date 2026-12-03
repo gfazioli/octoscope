@@ -22,38 +22,38 @@ import (
 // It counts outcomes and never judges them. A count needs no baseline;
 // "more than usual" would, and there is none on a first run.
 
-// Outcome is what one request to api.github.com met.
-type Outcome int
+// outcome is what one request to api.github.com met.
+type outcome int
 
 const (
-	// OutcomeAnswered is any answer that is not a sign of trouble on
+	// outcomeAnswered is any answer that is not a sign of trouble on
 	// GitHub's side: a 2xx, a redirect, a 404, a scope 403. The request
 	// reached GitHub and GitHub answered it.
-	OutcomeAnswered Outcome = iota
-	// OutcomeServerError is a 5xx that came back before the gateway
+	outcomeAnswered outcome = iota
+	// outcomeServerError is a 5xx that came back before the gateway
 	// clock: GitHub's side failed the request quickly.
-	OutcomeServerError
-	// OutcomeGatewayTimeout is a 5xx that came back at the gateway clock
-	// (see gatewayClock). It is kept apart from OutcomeServerError because
+	outcomeServerError
+	// outcomeGatewayTimeout is a 5xx that came back at the gateway clock
+	// (see gatewayClock). It is kept apart from outcomeServerError because
 	// on a busy account it is usually the weight of octoscope's own query,
 	// not GitHub being unwell.
-	OutcomeGatewayTimeout
-	// OutcomeReset is an HTTP/2 stream or connection reset by the peer
+	outcomeGatewayTimeout
+	// outcomeReset is an HTTP/2 stream or connection reset by the peer
 	// (RST_STREAM, GOAWAY): the network reached GitHub, which dropped the
 	// request.
-	OutcomeReset
-	// OutcomeThrottled is a secondary rate limit: a 403 with Retry-After,
+	outcomeReset
+	// outcomeThrottled is a secondary rate limit: a 403 with Retry-After,
 	// or a 429.
-	OutcomeThrottled
-	// OutcomeRateLimited is the hourly primary budget spent. It is the
+	outcomeThrottled
+	// outcomeRateLimited is the hourly primary budget spent. It is the
 	// account's own consumption, not GitHub's health.
-	OutcomeRateLimited
-	// OutcomeNoAnswer is a request that never got an answer: DNS, TCP,
+	outcomeRateLimited
+	// outcomeNoAnswer is a request that never got an answer: DNS, TCP,
 	// TLS, or a deadline. It is not evidence about GitHub either way.
-	OutcomeNoAnswer
-	// OutcomeCanceled is octoscope cancelling its own request. Not
+	outcomeNoAnswer
+	// outcomeCanceled is octoscope cancelling its own request. Not
 	// counted at all.
-	OutcomeCanceled
+	outcomeCanceled
 )
 
 // gatewayClock separates a 5xx that is GitHub failing fast from one that
@@ -71,14 +71,11 @@ const OwnTrafficWindow = 10 * time.Minute
 // the recent counts become a lower bound, which only ever understates.
 const ownTrafficCap = 4096
 
-// Observation is one request's outcome. It holds no URL, no query and no
-// header: the counts are all the signal needs.
-type Observation struct {
-	At      time.Time // when the outcome was known
-	GraphQL bool      // the GraphQL endpoint, rather than a REST path
-	Status  int       // HTTP status; 0 when there was no answer
-	Outcome Outcome
-	Latency time.Duration // until the response headers, or until the failure
+// observation is one request's outcome and when it was known. It holds
+// no URL, no query and no header: the counts are all the signal needs.
+type observation struct {
+	at      time.Time
+	outcome outcome
 }
 
 // TrafficCounts tallies outcomes. Requests counts every observation except
@@ -104,20 +101,20 @@ func (t TrafficCounts) GitHubSide() int {
 
 // add counts one outcome. A cancellation never reaches it: record drops
 // those before they are kept.
-func (t *TrafficCounts) add(o Outcome) {
+func (t *TrafficCounts) add(o outcome) {
 	t.Requests++
 	switch o {
-	case OutcomeServerError:
+	case outcomeServerError:
 		t.ServerErrors++
-	case OutcomeGatewayTimeout:
+	case outcomeGatewayTimeout:
 		t.GatewayTimeouts++
-	case OutcomeReset:
+	case outcomeReset:
 		t.Resets++
-	case OutcomeThrottled:
+	case outcomeThrottled:
 		t.Throttled++
-	case OutcomeRateLimited:
+	case outcomeRateLimited:
 		t.RateLimited++
-	case OutcomeNoAnswer:
+	case outcomeNoAnswer:
 		t.NoAnswer++
 	}
 }
@@ -183,30 +180,31 @@ func (t TrafficCounts) Sentence(scope TrafficScope, span string) string {
 type OwnTraffic struct {
 	Recent  TrafficCounts
 	Session TrafficCounts
-	// FirstProblem and LastProblem bound the GitHub-side failures inside
-	// the window; both are zero when there were none.
+	// FirstProblem is when the first GitHub-side failure inside the window
+	// was known; zero when there was none.
 	FirstProblem time.Time
-	LastProblem  time.Time
 }
 
 // trafficRecorder keeps the observations. Safe for concurrent use: the
 // dashboard's fetch branches run on parallel goroutines.
 type trafficRecorder struct {
 	mu      sync.Mutex
-	recent  []Observation
+	recent  []observation
 	session TrafficCounts
 }
 
-func (r *trafficRecorder) record(o Observation) {
-	if o.Outcome == OutcomeCanceled {
+func (r *trafficRecorder) record(o observation) {
+	if o.outcome == outcomeCanceled {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.session.add(o.Outcome)
+	r.session.add(o.outcome)
+	// Reslices, not copies: append compacts the survivors whenever it
+	// has to grow the array anyway.
 	r.recent = append(r.recent, o)
 	if len(r.recent) > ownTrafficCap {
-		r.recent = append(r.recent[:0], r.recent[len(r.recent)-ownTrafficCap:]...)
+		r.recent = r.recent[len(r.recent)-ownTrafficCap:]
 	}
 }
 
@@ -216,27 +214,23 @@ func (r *trafficRecorder) snapshot(now time.Time) OwnTraffic {
 	cutoff := now.Add(-OwnTrafficWindow)
 	// Drop what has left the window, so the slice stays the window.
 	i := 0
-	for i < len(r.recent) && !r.recent[i].At.After(cutoff) {
+	for i < len(r.recent) && !r.recent[i].at.After(cutoff) {
 		i++
 	}
-	if i > 0 {
-		r.recent = append(r.recent[:0], r.recent[i:]...)
-	}
+	r.recent = r.recent[i:]
 	out := OwnTraffic{Session: r.session}
 	for _, o := range r.recent {
-		out.Recent.add(o.Outcome)
-		if githubSide(o.Outcome) {
-			if out.FirstProblem.IsZero() {
-				out.FirstProblem = o.At
-			}
-			out.LastProblem = o.At
+		out.Recent.add(o.outcome)
+		if o.outcome.githubSide() && out.FirstProblem.IsZero() {
+			out.FirstProblem = o.at
 		}
 	}
 	return out
 }
 
-func githubSide(o Outcome) bool {
-	return o == OutcomeServerError || o == OutcomeReset || o == OutcomeThrottled
+// githubSide is the per-request form of TrafficCounts.GitHubSide.
+func (o outcome) githubSide() bool {
+	return o == outcomeServerError || o == outcomeReset || o == outcomeThrottled
 }
 
 // OwnTraffic reports what this client's requests have met so far. A nil
@@ -265,19 +259,16 @@ func newObservingTransport(base http.RoundTripper, rec *trafficRecorder) *observ
 }
 
 func (t *observingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx := req.Context()
 	start := t.now()
 	resp, err := t.base.RoundTrip(req)
-	latency := t.now().Sub(start)
-	obs := Observation{GraphQL: req.URL.Path == "/graphql", Latency: latency}
 	if err != nil {
-		obs.Outcome = outcomeOfErr(req.Context(), err)
-		t.done(req, obs)
+		t.record(outcomeOfErr(ctx, err))
 		return resp, err
 	}
-	obs.Status = resp.StatusCode
-	obs.Outcome = outcomeOfStatus(resp.StatusCode, resp.Header, latency)
-	if obs.Outcome != OutcomeAnswered || resp.Body == nil || resp.Body == http.NoBody {
-		t.done(req, obs)
+	o := outcomeOfStatus(resp.StatusCode, resp.Header, t.now().Sub(start))
+	if o != outcomeAnswered || resp.Body == nil || resp.Body == http.NoBody {
+		t.record(o)
 		return resp, nil
 	}
 	// An answer can still be dropped while its body streams: HTTP/2
@@ -285,50 +276,49 @@ func (t *observingTransport) RoundTrip(req *http.Request) (*http.Response, error
 	// is recorded when its body ends, as what the end turned out to be.
 	resp.Body = &observedBody{ReadCloser: resp.Body, finish: func(readErr error) {
 		if readErr != nil {
-			obs.Outcome = outcomeOfErr(req.Context(), readErr)
+			o = outcomeOfErr(ctx, readErr)
 		}
-		t.done(req, obs)
+		t.record(o)
 	}}
 	return resp, nil
 }
 
-func (t *observingTransport) done(req *http.Request, obs Observation) {
-	obs.At = t.now()
-	t.rec.record(obs)
+func (t *observingTransport) record(o outcome) {
+	t.rec.record(observation{at: t.now(), outcome: o})
 }
 
 // outcomeOfStatus maps an answer. Only 5xx and the two rate limits are
 // anything other than answered; the 403s are told apart by the same
 // headers classifyStatus reads.
-func outcomeOfStatus(code int, h http.Header, latency time.Duration) Outcome {
+func outcomeOfStatus(code int, h http.Header, latency time.Duration) outcome {
 	switch {
 	case code >= 500:
 		if latency >= gatewayClock {
-			return OutcomeGatewayTimeout
+			return outcomeGatewayTimeout
 		}
-		return OutcomeServerError
+		return outcomeServerError
 	case code == http.StatusForbidden || code == http.StatusTooManyRequests:
 		switch classifyStatus(code, h) {
 		case ReasonRateLimitSecondary:
-			return OutcomeThrottled
+			return outcomeThrottled
 		case ReasonRateLimitPrimary:
-			return OutcomeRateLimited
+			return outcomeRateLimited
 		}
 	}
-	return OutcomeAnswered
+	return outcomeAnswered
 }
 
 // outcomeOfErr maps a transport failure through classifyErr, so the two
 // cannot disagree on what a peer reset looks like: with no status to go
 // on, a ReasonServer here is the HTTP/2 class.
-func outcomeOfErr(ctx context.Context, err error) Outcome {
+func outcomeOfErr(ctx context.Context, err error) outcome {
 	if errors.Is(err, context.Canceled) || ctx.Err() == context.Canceled {
-		return OutcomeCanceled
+		return outcomeCanceled
 	}
 	if classifyErr(ctx, err) == ReasonServer {
-		return OutcomeReset
+		return outcomeReset
 	}
-	return OutcomeNoAnswer
+	return outcomeNoAnswer
 }
 
 // observedBody calls finish exactly once: at the end of the stream, at
