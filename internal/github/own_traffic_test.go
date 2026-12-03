@@ -71,9 +71,14 @@ func TestOutcomeOfErr(t *testing.T) {
 		// server error for the retry's sake.
 		{"a proxy refusing the CONNECT", context.Background(), &url.Error{Op: "Post", URL: "https://api.github.com/graphql", Err: errors.New("Bad Gateway")}, outcomeNoAnswer},
 		{"our deadline", expired, context.DeadlineExceeded, outcomeNoAnswer},
-		// classifyErr calls a spent deadline the network whatever the text
-		// says, and a reset has to be a ReasonServer first.
-		{"our deadline, in HTTP/2's words", expired, errors.New("http2: client connection lost"), outcomeNoAnswer},
+		// A spent deadline is no answer whatever the text says.
+		{"our deadline, in a peer reset's words", expired, errors.New("stream error: stream ID 3; CANCEL; received from peer"), outcomeNoAnswer},
+		// net/http's own HTTP/2 errors (Go 1.26 h2_bundle.go): this side
+		// closed, lost or never had the connection.
+		{"a connection we closed", context.Background(), errors.New("http2: client connection force closed via ClientConn.Close"), outcomeNoAnswer},
+		{"a connection lost", context.Background(), errors.New("http2: client connection lost"), outcomeNoAnswer},
+		{"a reset on a stream numbered like a status", context.Background(), errors.New("stream error: stream ID 401; CANCEL; received from peer"), outcomeReset},
+		{"GOAWAY mid-stream", context.Background(), errors.New("http2: Transport received GOAWAY from server ErrCode:ENHANCE_YOUR_CALM"), outcomeReset},
 		{"unrecognised", context.Background(), errors.New("something else"), outcomeNoAnswer},
 	}
 	for _, tt := range tests {
