@@ -1634,18 +1634,22 @@ func classifyErr(ctx context.Context, err error) FetchErrorReason {
 		strings.Contains(msg, "internal server error"),
 		strings.Contains(msg, "bad gateway"),
 		strings.Contains(msg, "service unavailable"),
-		// HTTP/2 transport errors from the peer (GitHub) under load:
-		// RST_STREAM / GOAWAY surface as "stream error: ... CANCEL;
-		// received from peer" or "http2: ...". Same transient
-		// gateway-congestion class as a 502 — retry-worthy. (Kept off
-		// bare "cancel" so it can't swallow a context-cancellation.)
-		strings.Contains(msg, "stream error"),
-		strings.Contains(msg, "received from peer"),
-		strings.Contains(msg, "http2:"),
-		strings.Contains(msg, "goaway"):
+		http2PeerError(msg):
 		return ReasonServer
 	}
 	return ReasonUnknown
+}
+
+// http2PeerError reports whether msg, lowercased, is an HTTP/2 transport
+// error from the peer (GitHub) under load: RST_STREAM / GOAWAY surface as
+// "stream error: ... CANCEL; received from peer" or "http2: ...". Same
+// transient gateway-congestion class as a 502 — retry-worthy. (Kept off
+// bare "cancel" so it can't swallow a context-cancellation.)
+func http2PeerError(msg string) bool {
+	return strings.Contains(msg, "stream error") ||
+		strings.Contains(msg, "received from peer") ||
+		strings.Contains(msg, "http2:") ||
+		strings.Contains(msg, "goaway")
 }
 
 // scopeListPattern matches the bracketed list in GitHub's GraphQL

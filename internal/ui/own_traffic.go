@@ -38,14 +38,19 @@ func (m Model) visibleOwnTraffic(now time.Time) (github.OwnTraffic, bool) {
 }
 
 // statusPageSilent reports whether the status page was asked after the
-// failures began and reports nothing impaired. Never "GitHub is fine":
-// only that the page does not say otherwise. An all-clear from before the
-// trouble started says nothing about it, and opted out, not answered yet
-// or a failed fetch all mean nobody can say.
+// failures began and reports nothing: no impaired component and no
+// unresolved incident. Never "GitHub is fine": only that the page does
+// not say otherwise. An all-clear asked for before the trouble started
+// says nothing about it, even when it arrives after; opted out, not
+// answered yet or a failed fetch all mean nobody can say. An incident
+// whose components read operational (monitoring, or no component join,
+// which 15 of 50 measured incidents had) is still the page reporting
+// something, and whether it is this cannot be told.
 func (m Model) statusPageSilent(t github.OwnTraffic, now time.Time) bool {
 	return m.visibleServiceStatus() == nil && m.wantsServiceStatus() &&
-		m.serviceStatus != nil && !t.FirstProblem.IsZero() &&
-		!m.serviceStatusAt.Before(t.FirstProblem) &&
+		m.serviceStatus != nil && len(m.serviceStatus.Incidents) == 0 &&
+		!t.FirstProblem.IsZero() &&
+		!m.serviceStatusAskedAt.Before(t.FirstProblem) &&
 		now.Sub(m.serviceStatusAt) <= serviceStatusMaxAge
 }
 

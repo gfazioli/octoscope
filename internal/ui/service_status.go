@@ -57,7 +57,15 @@ const serviceStatusTimeout = 5 * time.Second
 // fetch and is stored as nil — which renders nothing, rather than the
 // last known state, because a stale "GitHub is down" is its own kind of
 // lie once the incident is over.
-type serviceStatusMsg struct{ st *github.ServiceStatus }
+//
+// askedAt is when the request left, which is what own traffic's "the page
+// does not report it" has to compare with the first failure (#140): an
+// answer that arrives after the trouble began can still have been asked
+// for before it.
+type serviceStatusMsg struct {
+	st      *github.ServiceStatus
+	askedAt time.Time
+}
 
 // serviceStatusCmd is indirected through a variable so the *wiring* is
 // testable and not merely the function. The command is constructed at
@@ -68,14 +76,21 @@ type serviceStatusMsg struct{ st *github.ServiceStatus }
 var serviceStatusCmd = fetchServiceStatusCmd
 
 func fetchServiceStatusCmd() tea.Cmd {
+	return statusFetchCmd(github.FetchServiceStatus)
+}
+
+// statusFetchCmd asks fetch and stamps when it asked, before the request
+// leaves; fetch is a parameter so a test can see that order.
+func statusFetchCmd(fetch func(context.Context) (*github.ServiceStatus, error)) tea.Cmd {
 	return func() tea.Msg {
+		askedAt := time.Now()
 		ctx, cancel := context.WithTimeout(context.Background(), serviceStatusTimeout)
 		defer cancel()
-		st, err := github.FetchServiceStatus(ctx)
+		st, err := fetch(ctx)
 		if err != nil {
-			return serviceStatusMsg{st: nil}
+			return serviceStatusMsg{askedAt: askedAt}
 		}
-		return serviceStatusMsg{st: st}
+		return serviceStatusMsg{st: st, askedAt: askedAt}
 	}
 }
 

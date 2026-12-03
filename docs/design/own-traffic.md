@@ -63,11 +63,17 @@ Three of the exclusions are the point of the design:
 - **The primary rate limit** is the account's own consumption. It has its
   own screen and its own panel (`%`).
 - **No answer** says nothing about GitHub either way: the request may
-  never have left the machine.
+  never have left the machine. That includes a proxy refusing the
+  `CONNECT`: Go reports it as an error whose text is the proxy's status
+  ("Bad Gateway"), which `classifyErr` files with server errors for the
+  retry's sake, but the request never reached GitHub. Only an HTTP/2
+  error from the peer counts as a reset.
 
-A response is recorded when its body ends, not when its headers arrive,
-because HTTP/2 delivers a reset that lands mid-body as a read error after
-a `200`. A body that ends in an error is recorded as what the error was.
+An answer that is not already a failure is recorded when its body ends,
+not when its headers arrive, because HTTP/2 delivers a reset that lands
+mid-body as a read error after a `200`; a body that ends in an error is
+recorded as what the error was. A 5xx or a throttle is GitHub's answer as
+soon as its status line arrives, and is recorded then.
 
 ## When it shows
 
@@ -92,7 +98,11 @@ answer is about the trouble and not about the morning.
   the count goes into it as evidence.
 - **The page was asked after the first failure, answered within the last
   15 minutes, and reports nothing**: a second line says
-  *GitHub's status page does not report it*. Not "yet", which would be a
+  *GitHub's status page does not report it*. "Asked" is when the request
+  left, not when the answer landed: an all-clear asked for a second before
+  the trouble is still from before it. "Nothing" is no impaired component
+  and no unresolved incident: an incident in monitoring, or one with no
+  component listed (15 of 50 measured), may be this one. Not "yet", which would be a
   forecast a two-request blip may never meet; never "fine".
 - **Not asked** (opted out with `check_service_status = false`), not
   answered yet, or the fetch failed: the count stands alone.
