@@ -37,36 +37,16 @@ func (m Model) visibleOwnTraffic(now time.Time) (github.OwnTraffic, bool) {
 	return t, t.Recent.GitHubSide() >= ownTrafficThreshold
 }
 
-// statusPage is what the status page can say about a run of own-traffic
-// failures.
-type statusPage int
-
-const (
-	// statusPageUnknown: not asked (opted out), not answered yet, or the
-	// fetch failed. Nothing to attribute with.
-	statusPageUnknown statusPage = iota
-	// statusPageSilent: asked after the failures began, and it reports
-	// nothing impaired. Never "GitHub is fine": only that the page does
-	// not say otherwise yet.
-	statusPageSilent
-	// statusPageImpaired: the page reports an incident, and its banner is
-	// already on screen.
-	statusPageImpaired
-)
-
-// statusPageFor reads the status page against a run of failures. Silent
-// needs an answer that arrived after the first failure: an all-clear
-// from before the trouble started says nothing about it.
-func (m Model) statusPageFor(t github.OwnTraffic, now time.Time) statusPage {
-	if m.visibleServiceStatus() != nil {
-		return statusPageImpaired
-	}
-	if m.wantsServiceStatus() && m.serviceStatus != nil && !t.FirstProblem.IsZero() &&
+// statusPageSilent reports whether the status page was asked after the
+// failures began and reports nothing impaired. Never "GitHub is fine":
+// only that the page does not say otherwise. An all-clear from before the
+// trouble started says nothing about it, and opted out, not answered yet
+// or a failed fetch all mean nobody can say.
+func (m Model) statusPageSilent(t github.OwnTraffic, now time.Time) bool {
+	return m.visibleServiceStatus() == nil && m.wantsServiceStatus() &&
+		m.serviceStatus != nil && !t.FirstProblem.IsZero() &&
 		!m.serviceStatusAt.Before(t.FirstProblem) &&
-		now.Sub(m.serviceStatusAt) <= serviceStatusMaxAge {
-		return statusPageSilent
-	}
-	return statusPageUnknown
+		now.Sub(m.serviceStatusAt) <= serviceStatusMaxAge
 }
 
 // ownTrafficStatusNote is the one place the status page is mentioned when
@@ -93,15 +73,23 @@ func ownTrafficSpan(first, now time.Time, long bool) string {
 	return fmt.Sprintf("in the last %d min", minutes)
 }
 
+// ownTrafficSentence is the sentence while own traffic is over the line,
+// or "", and whether the status page is silent about it. long spells
+// "minutes" out, for the error screen's prose.
+func (m Model) ownTrafficSentence(long bool) (sentence string, silent bool) {
+	ot, on := m.visibleOwnTraffic(m.clock)
+	if !on {
+		return "", false
+	}
+	return ot.Recent.Sentence(github.ScopeWindow, ownTrafficSpan(ot.FirstProblem, m.clock, long)),
+		m.statusPageSilent(ot, m.clock)
+}
+
 // statusGroup feeds renderStatusGroup from the model: the status page
 // as #119 shows it, and the sentence while own traffic is over the line.
 func (m Model) statusGroup(width int) string {
-	ot, on := m.visibleOwnTraffic(m.clock)
-	var sentence string
-	if on {
-		sentence = ot.Recent.Sentence(github.ScopeWindow, ownTrafficSpan(ot.FirstProblem, m.clock, false))
-	}
-	return renderStatusGroup(m.visibleServiceStatus(), sentence, m.statusPageFor(ot, m.clock) == statusPageSilent, width)
+	sentence, silent := m.ownTrafficSentence(false)
+	return renderStatusGroup(m.visibleServiceStatus(), sentence, silent, width)
 }
 
 // errorScreenNote is the error screen's one warn block about GitHub's
@@ -121,11 +109,7 @@ func (m Model) errorScreenNote() string {
 		return ""
 	}
 	st := m.visibleServiceStatus()
-	ot, on := m.visibleOwnTraffic(m.clock)
-	var sentence string
-	if on {
-		sentence = ot.Recent.Sentence(github.ScopeWindow, ownTrafficSpan(ot.FirstProblem, m.clock, true))
-	}
+	sentence, silent := m.ownTrafficSentence(true)
 	if st != nil {
 		return serviceStatusDetail(st, sentence)
 	}
@@ -137,7 +121,7 @@ func (m Model) errorScreenNote() string {
 		out += "Not your connection — "
 	}
 	out += sentence + "."
-	if m.statusPageFor(ot, m.clock) == statusPageSilent {
+	if silent {
 		out += " " + ownTrafficStatusNote + "."
 	}
 	return out

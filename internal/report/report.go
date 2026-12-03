@@ -86,6 +86,10 @@ type Report struct {
 	//
 	// Additive, so no SchemaVersion bump.
 	OwnTraffic OwnTraffic `json:"own_traffic"`
+	// ownTraffic is the same counts as the github package holds them, so
+	// --plain says its line with TrafficCounts.Sentence rather than
+	// rebuilding the counts from the wire DTO above.
+	ownTraffic github.TrafficCounts
 
 	// RecentActivity is the event feed the TUI's Activity tab shows,
 	// present only when --activity asked for it (#125). Distinct from the
@@ -319,6 +323,7 @@ type OwnTraffic struct {
 // AttachOwnTraffic records the run's request counts. Called last, after
 // every fetch the run makes, so the counts cover all of them.
 func AttachOwnTraffic(r *Report, t github.TrafficCounts) {
+	r.ownTraffic = t
 	r.OwnTraffic = OwnTraffic{
 		Requests:        t.Requests,
 		GitHubSide:      t.GitHubSide(),
@@ -691,23 +696,15 @@ func RenderPlain(w io.Writer, r Report) error {
 }
 
 // ownTrafficLine is the --plain report's one line about the run's own
-// requests, in the words the dashboard uses (github.TrafficCounts
-// .Sentence): nothing at all when GitHub failed none of them, and nothing
-// under --public-only, which the TUI's line also stays out of.
+// requests, in the words the dashboard uses: nothing at all when GitHub
+// failed none of them, and nothing under --public-only, which the TUI's
+// line also stays out of.
 func ownTrafficLine(r Report) string {
-	if r.PublicOnly {
+	s := r.ownTraffic.Sentence(github.ScopeRun, "")
+	if r.PublicOnly || s == "" {
 		return ""
 	}
-	t := github.TrafficCounts{
-		Requests:     r.OwnTraffic.Requests,
-		ServerErrors: r.OwnTraffic.ServerErrors,
-		Resets:       r.OwnTraffic.Resets,
-		Throttled:    r.OwnTraffic.Throttled,
-	}
-	if s := t.Sentence(github.ScopeRun, ""); s != "" {
-		return s + "."
-	}
-	return ""
+	return s + "."
 }
 
 func writeRepoList(b *strings.Builder, title string, repos []Repo) {
