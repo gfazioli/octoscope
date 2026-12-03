@@ -103,6 +103,28 @@ var whatsNew033 = whatsNewEntry{
 	},
 }
 
+var whatsNew042 = whatsNewEntry{
+	headline: "It notices when GitHub fails its own requests.",
+	items: []whatsNewItem{
+		{
+			title: "GitHub failing your requests, as a count",
+			desc:  "When GitHub fails two or more of octoscope's own requests within ten minutes — a fast server error, a dropped connection, a secondary rate limit — a line under the banner says so, with the numbers: GitHub answered 3 of your last 41 requests with a server error in the last 5 min. Often before GitHub's status page has posted anything.",
+		},
+		{
+			title: "The status page, asked at that moment",
+			desc:  "While that line is on, octoscope asks GitHub's status page whether it reports the trouble, and says so when it does not — never that GitHub is fine. On the error screen, after a server error, the note starts with Not your connection.",
+		},
+		{
+			title: "Left out on purpose",
+			desc:  "A 502 at the gateway's 10-second clock is usually the weight of the query on a large account, the hourly rate limit is your own budget, and a request with no answer says nothing about GitHub. None of them counts.",
+		},
+		{
+			title: "In --plain and --json too",
+			desc:  "--json carries the run's counts in own_traffic; --plain ends with one line when GitHub failed any of the run's requests, and with nothing when it failed none.",
+		},
+	},
+}
+
 var whatsNew0413 = whatsNewEntry{
 	headline: "Keys act on the row you see, after a list gets shorter.",
 	items: append([]whatsNewItem{
@@ -365,6 +387,7 @@ var whatsNew = map[string]whatsNewEntry{
 	// the cask's binary was killed by Gatekeeper on macOS — with nothing a
 	// reader of this tab would act on beyond having upgraded. 0.36.1 does the
 	// same for 0.36.0: its one change is this tab fitting a narrow terminal.
+	"0.42.0": whatsNew042,
 	"0.41.3": whatsNew0413,
 	"0.41.2": whatsNew0412,
 	"0.41.1": whatsNew0411,
