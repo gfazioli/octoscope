@@ -27,7 +27,7 @@ import (
 // showing up only in local builds. Measured before the change:
 // `go build -ldflags "-X main.version=9.9.9-fromtag"` still printed
 // 0.31.0.
-var version = "0.41.3"
+var version = "0.42.0"
 
 // cliOverrides tracks settings the user passed on the command line.
 // Pointers carry "was set" semantics: a nil field means "no CLI
@@ -282,6 +282,7 @@ type reportSource interface {
 	FetchEvents(ctx context.Context, login string) ([]github.Event, error)
 	FetchNotifications(ctx context.Context) ([]github.Notification, error)
 	PublicOnly() bool
+	OwnTraffic(now time.Time) github.OwnTraffic
 }
 
 // transientBackoff is the first wait between retries of a transient 5xx
@@ -356,6 +357,9 @@ func runNonInteractive(w io.Writer, client reportSource, req reportRequest) erro
 		}
 		report.AttachInbox(&rep, items)
 	}
+
+	// Last, so the counts cover every request the run made (#140).
+	report.AttachOwnTraffic(&rep, client.OwnTraffic(time.Now()).Session)
 
 	if req.json {
 		return report.RenderJSON(w, rep)

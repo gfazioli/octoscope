@@ -79,6 +79,18 @@ type Report struct {
 	WatchedSkipped             []string   `json:"watched_skipped"`
 	RateLimit                  *RateLimit `json:"rate_limit,omitempty"`
 
+	// OwnTraffic is what this run's own requests to api.github.com met
+	// (#140), so a scheduled run can tell a clean answer from one that
+	// needed retries to get there. Always present: every run makes
+	// requests, and all zeros is a measurement, not an absence.
+	//
+	// Additive, so no SchemaVersion bump.
+	OwnTraffic OwnTraffic `json:"own_traffic"`
+	// ownTraffic is the same counts as the github package holds them, so
+	// --plain says its line with TrafficCounts.Sentence rather than
+	// rebuilding the counts from the wire DTO above.
+	ownTraffic github.TrafficCounts
+
 	// RecentActivity is the event feed the TUI's Activity tab shows,
 	// present only when --activity asked for it (#125). Distinct from the
 	// Activity field above, which holds year-scale counters: this is the
@@ -285,6 +297,43 @@ type RateLimit struct {
 	Limit     int       `json:"limit"`
 	Remaining int       `json:"remaining"`
 	ResetAt   time.Time `json:"reset_at"`
+}
+
+// OwnTraffic counts this run's requests by what they met. GitHubSide is
+// the sum of the three that are GitHub failing a request it received:
+// server_errors (a 5xx returned before the gateway's 10-second clock),
+// resets (an HTTP/2 stream or connection dropped by GitHub) and throttled
+// (a secondary rate limit). The other three are kept apart because each
+// is at least as likely to be something else: gateway_timeouts (a 5xx at
+// the clock, usually the query's own weight), rate_limited (the hourly
+// budget, the account's own use) and no_answer (DNS, TCP, TLS or a
+// deadline: the local side as much as GitHub's). Retried requests count
+// once per attempt.
+type OwnTraffic struct {
+	Requests        int `json:"requests"`
+	GitHubSide      int `json:"github_side"`
+	ServerErrors    int `json:"server_errors"`
+	Resets          int `json:"resets"`
+	Throttled       int `json:"throttled"`
+	GatewayTimeouts int `json:"gateway_timeouts"`
+	RateLimited     int `json:"rate_limited"`
+	NoAnswer        int `json:"no_answer"`
+}
+
+// AttachOwnTraffic records the run's request counts. Called last, after
+// every fetch the run makes, so the counts cover all of them.
+func AttachOwnTraffic(r *Report, t github.TrafficCounts) {
+	r.ownTraffic = t
+	r.OwnTraffic = OwnTraffic{
+		Requests:        t.Requests,
+		GitHubSide:      t.GitHubSide(),
+		ServerErrors:    t.ServerErrors,
+		Resets:          t.Resets,
+		Throttled:       t.Throttled,
+		GatewayTimeouts: t.GatewayTimeouts,
+		RateLimited:     t.RateLimited,
+		NoAnswer:        t.NoAnswer,
+	}
 }
 
 // FromStats maps a fetched github.Stats into the versioned Report DTO.
@@ -638,9 +687,24 @@ func RenderPlain(w io.Writer, r Report) error {
 			len(r.WatchedSkipped), plural(len(r.WatchedSkipped), "entry", "entries"),
 			strings.Join(r.WatchedSkipped, ", "))
 	}
+	if line := ownTrafficLine(r); line != "" {
+		b.WriteString("\n" + line + "\n")
+	}
 
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// ownTrafficLine is the --plain report's one line about the run's own
+// requests, in the words the dashboard uses: nothing at all when GitHub
+// failed none of them, and nothing under --public-only, which the TUI's
+// line also stays out of.
+func ownTrafficLine(r Report) string {
+	s := r.ownTraffic.Sentence(github.ScopeRun, "")
+	if r.PublicOnly || s == "" {
+		return ""
+	}
+	return s + "."
 }
 
 func writeRepoList(b *strings.Builder, title string, repos []Repo) {

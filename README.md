@@ -547,8 +547,22 @@ visibility column only appears when there is a mix to distinguish.
   when a fetch fails, octoscope asks githubstatus.com whether a problem
   is GitHub's, and says so instead of leaving you to guess. Silent while GitHub is healthy, silent if the
   status page can't be reached, and quiet about incidents that don't
-  touch anything octoscope uses. Never polls. Opt out with
-  `check_service_status = false`.
+  touch anything octoscope uses. It does not poll: it asks at launch, on
+  a manual refresh, after a failed fetch, while a warning is on screen,
+  and while GitHub is failing octoscope's own requests (below), at most
+  every two minutes. Opt out with `check_service_status = false`.
+- **GitHub failing your own requests** (v0.42.0+) — a status page lags,
+  and a partial outage is sometimes never posted. So octoscope counts what
+  its own requests to `api.github.com` meet, and when GitHub fails two or
+  more of them within ten minutes — a fast server error, a dropped HTTP/2
+  stream, a secondary rate limit — it says so as a count, under the banner
+  and on the error screen: *GitHub answered 3 of your last 41 requests
+  with a server error in the last 5 min*. If the status page, asked after
+  the failures began, reports nothing, it adds that the page does not
+  report it, never that GitHub is fine. A `502` at the gateway's 10-second
+  clock, a spent rate limit and a request that got no answer are left out:
+  none of them is evidence about GitHub's health. The counts stay in
+  memory, and the line is off under `--public-only`.
 - **Actionable auth errors** (v0.23.0+) — an expired or revoked token
   says so and names the fix for where the token came from:
   `$GITHUB_TOKEN` points at the regenerate URL, a `gh` CLI login points
@@ -691,7 +705,7 @@ Each release also carries the bare executables next to the archives, named
 `octoscope_<version>_<os>-<arch>`, for when unpacking is the awkward part:
 
 ```bash
-VERSION=0.41.3   # or whatever the latest release says
+VERSION=0.42.0   # or whatever the latest release says
 curl -fsSL -o octoscope \
   "https://github.com/gfazioli/octoscope/releases/download/v${VERSION}/octoscope_${VERSION}_linux-amd64" \
   && chmod +x octoscope
@@ -765,6 +779,13 @@ the same blips (since v0.38.0; before, the first one failed the run). A
 rejected token, a rate limit, a user that does not exist or a network
 timeout fails at once. Either way a failed run exits with status `1`,
 the reason on standard error and nothing on standard output.
+
+A run that succeeded also says what its own requests met on the way,
+retries included (v0.42.0+): `--json` in
+[`own_traffic`](#json-schema--a-stable-contract), `--plain` in one closing
+line when GitHub failed any of them —
+`GitHub answered 2 of this run's 14 requests with a server error.` — and
+in nothing when it failed none.
 
 **`--activity`** adds the recent-activity feed — the same events the
 TUI's *Activity* tab shows — to either mode. It is opt-in because it
@@ -844,6 +865,9 @@ can iterate unconditionally.
   "watched_repos":  [ /* same shape as repositories */ ],
   "watched_skipped": [ "owner/renamed" ],
   "rate_limit": { "cost": 0, "limit": 5000, "remaining": 0, "reset_at": "..." },
+  "own_traffic": { "requests": 14, "github_side": 2, "server_errors": 2,
+                   "resets": 0, "throttled": 0, "gateway_timeouts": 0,
+                   "rate_limited": 0, "no_answer": 0 },
 
   // --activity only. Absent otherwise — see below.
   "recent_activity": [ { "id": "...", "type": "PullRequestEvent",
@@ -891,6 +915,19 @@ whole run, with exit status 1.
 `operational.open_issues` and `operational.open_prs` leave archived
 repositories out, as the Overview does, so they can be lower than the sum
 over `repositories`; a repository's `archived` says which rows those are.
+
+`own_traffic` (v0.42.0+) is always present: it counts this run's requests
+to `api.github.com`, retries included, by what they met. `github_side` is
+the sum of the three that are GitHub failing a request that reached it:
+`server_errors` (a 5xx that came back before the gateway's 10-second
+clock), `resets` (an HTTP/2 stream or connection GitHub dropped) and
+`throttled` (a secondary rate limit). The other three are kept apart
+because they are not evidence about GitHub's health: `gateway_timeouts` is
+a 5xx at that clock, usually the weight of the query itself;
+`rate_limited` is the hourly budget spent; `no_answer` got no answer at
+all (DNS, TCP, TLS, a deadline). A request octoscope cancelled itself is
+not counted. A failed run prints nothing on standard output, so these
+counts only ever describe runs that succeeded.
 
 The sponsor totals are separate from the lists on purpose: both lists are
 capped, so comparing `len(sponsors)` against "how many sponsors do I have"
@@ -1165,7 +1202,9 @@ check_for_updates = true
 # Unauthenticated, costs nothing against your rate limit, and never
 # polls. Silent unless something octoscope depends on is unhealthy — and
 # silent too if the status page can't be reached, because octoscope never
-# claims a clean state it hasn't verified. This is the only feature that
+# claims a clean state it hasn't verified. While GitHub is failing
+# octoscope's own requests (v0.42.0+) it asks at most every two minutes,
+# so it can say whether the page reports it. This is the only feature that
 # contacts a host other than api.github.com; set false to opt out.
 check_service_status = true
 

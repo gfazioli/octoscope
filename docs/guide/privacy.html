@@ -33,7 +33,7 @@
         <p class="eyebrow">About</p>
         <h1>Privacy policy</h1>
         <p class="lead">The short version: octoscope has no account, no telemetry and no analytics. The CLI talks to GitHub, with your own token, and to GitHub's status page. This website sets no cookies of its own.</p>
-        <p><i>Last updated: 18 November 2026</i></p>
+        <p><i>Last updated: 8 December 2026</i></p>
 
         <h2 id="who">Who is responsible</h2>
         <p>The data controller is <b>Giovambattista Fazioli</b> (Undolog), an independent software developer in Italy, VAT number IT12343751009. Write to <a href="mailto:privacy@undolog.com">privacy@undolog.com</a> about anything on this page. See also the <a href="legal.html">Legal notice</a>.</p>
@@ -43,13 +43,14 @@
         <ul>
           <li><b>GitHub's API</b> (<code>api.github.com</code>). Everything on the dashboard is read from it, with the token octoscope finds in <code>$GITHUB_TOKEN</code> or gets from <code>gh auth token</code>, or with no token at all for a public profile. At launch, then every 60 seconds by default (<code>refresh_interval</code>), and whenever you open something that needs more. It only reads: octoscope never writes to GitHub. What GitHub does with those requests is covered by GitHub's own privacy statement.</li>
           <li><b>The update check.</b> At launch and then hourly, octoscope asks the same API for its own latest release, with the same token when there is one. <code>check_for_updates = false</code> turns it off, and <code>--public-only</code> skips it. octoscope never updates itself.</li>
-          <li><b>GitHub's status page</b> (<code>www.githubstatus.com</code>). One request without a token at launch, on <kbd>r</kbd> and after a failed fetch, and on your refresh cadence while a warning is on screen. <code>check_service_status = false</code> turns it off, and <code>--public-only</code> skips it.</li>
+          <li><b>GitHub's status page</b> (<code>www.githubstatus.com</code>). One request without a token at launch, on <kbd>r</kbd> and after a failed fetch, on your refresh cadence while a warning is on screen, and at most every two minutes while GitHub is failing octoscope's own requests. <code>check_service_status = false</code> turns it off, and <code>--public-only</code> skips it.</li>
         </ul>
         <p>No telemetry, no analytics and no crash reports. A link you open from octoscope — a GitHub page, GitHub Sponsors, a donation through Stripe — opens in your browser, and octoscope sends nothing to it.</p>
 
         <h3>What it keeps on your machine</h3>
         <ul>
           <li><b>Your token stays in memory.</b> octoscope never writes it to disk.</li>
+          <li><b>What its own requests met</b> stays in memory too: how many of them GitHub answered with an error, reset or throttled, counted for the session and shown only on your screen or in your own <code>--plain</code> / <code>--json</code> output. No address, query or header is kept, and nothing is written or sent.</li>
           <li><b>The config file</b>, <code>~/.config/octoscope/config.toml</code> (or under <code>$XDG_CONFIG_HOME</code>): your settings, and the repositories and issues you pin or watch. It is written only when you change one of them.</li>
           <li><b>The security scan history</b>, <code>scan-baselines.json</code> beside it: for each repository you scan, when, the verdict, the file paths and hashes it compared and the dependency versions it read. It is kept until you delete it.</li>
           <li><b>The update cache</b>, in your user cache folder: when it last checked and the latest version it saw.</li>

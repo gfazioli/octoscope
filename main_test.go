@@ -258,6 +258,10 @@ type fakeSource struct {
 	inboxErr   error
 	inboxFail  []error
 	publicOnly bool
+	traffic    github.TrafficCounts
+	// trafficPerCall is the requests each fetch adds to traffic, so a
+	// test can tell a snapshot taken last from one taken early.
+	trafficPerCall int
 }
 
 // popFail answers the next queued failure, if any.
@@ -272,6 +276,7 @@ func popFail(q *[]error) error {
 
 func (f *fakeSource) FetchStats(context.Context) (*github.Stats, error) {
 	f.statsCalls++
+	f.traffic.Requests += f.trafficPerCall
 	if err := popFail(&f.statsFail); err != nil {
 		return nil, err
 	}
@@ -280,6 +285,7 @@ func (f *fakeSource) FetchStats(context.Context) (*github.Stats, error) {
 
 func (f *fakeSource) FetchEvents(_ context.Context, login string) ([]github.Event, error) {
 	f.eventCalls++
+	f.traffic.Requests += f.trafficPerCall
 	f.eventLogin = login
 	if err := popFail(&f.eventsFail); err != nil {
 		return nil, err
@@ -289,6 +295,7 @@ func (f *fakeSource) FetchEvents(_ context.Context, login string) ([]github.Even
 
 func (f *fakeSource) FetchNotifications(context.Context) ([]github.Notification, error) {
 	f.inboxCalls++
+	f.traffic.Requests += f.trafficPerCall
 	if err := popFail(&f.inboxFail); err != nil {
 		return nil, err
 	}
@@ -296,6 +303,10 @@ func (f *fakeSource) FetchNotifications(context.Context) ([]github.Notification,
 }
 
 func (f *fakeSource) PublicOnly() bool { return f.publicOnly }
+
+func (f *fakeSource) OwnTraffic(time.Time) github.OwnTraffic {
+	return github.OwnTraffic{Session: f.traffic}
+}
 
 func newFakeSource() *fakeSource {
 	ts := time.Date(2026, 9, 15, 11, 55, 21, 0, time.UTC)
@@ -801,4 +812,82 @@ func TestModelOptionsCarryTheSeasonalWiring(t *testing.T) {
 	if got.AccentColor != "#123456" || !got.CommitCounts || got.ConfigPath != "a/config.toml" || !got.NoColor || got.DashboardCacheDir != "a/cache" || got.Interval != cfg.RefreshInterval {
 		t.Errorf("modelOptions dropped a field: %+v", got)
 	}
+}
+
+// The report carries what the run's own requests met (#140): every count
+// in --json, and in --plain one line only when GitHub failed some.
+func TestRunNonInteractiveReportsOwnTraffic(t *testing.T) {
+	t.Run("json carries every count, the GitHub side summed, taken last", func(t *testing.T) {
+		f := newFakeSource()
+		// Every count distinct and non-zero, so a dropped or swapped
+		// field shows; each fetch adds a request, so the three of a run
+		// with both extras show whether the counts were taken after them.
+		f.traffic = github.TrafficCounts{Requests: 20, ServerErrors: 2, Resets: 1, Throttled: 4, GatewayTimeouts: 6, RateLimited: 5, NoAnswer: 3}
+		f.trafficPerCall = 1
+		var buf bytes.Buffer
+		if err := runNonInteractive(&buf, f, reportRequest{json: true, activity: true, inbox: true}); err != nil {
+			t.Fatalf("runNonInteractive: %v", err)
+		}
+		var doc struct {
+			OwnTraffic map[string]int `json:"own_traffic"`
+		}
+		if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		want := map[string]int{"requests": 23, "github_side": 7, "server_errors": 2, "resets": 1, "throttled": 4, "gateway_timeouts": 6, "rate_limited": 5, "no_answer": 3}
+		for k, v := range want {
+			if got, ok := doc.OwnTraffic[k]; !ok || got != v {
+				t.Errorf("own_traffic.%s = %d (present %v), want %d", k, got, ok, v)
+			}
+		}
+	})
+
+	t.Run("json keeps the field on a clean run", func(t *testing.T) {
+		f := newFakeSource()
+		f.traffic = github.TrafficCounts{Requests: 9}
+		var buf bytes.Buffer
+		if err := runNonInteractive(&buf, f, reportRequest{json: true}); err != nil {
+			t.Fatalf("runNonInteractive: %v", err)
+		}
+		if !strings.Contains(buf.String(), `"own_traffic": {`) || !strings.Contains(buf.String(), `"github_side": 0`) {
+			t.Errorf("a clean run dropped the counts:\n%s", buf.String())
+		}
+	})
+
+	t.Run("plain says nothing when GitHub failed nothing", func(t *testing.T) {
+		f := newFakeSource()
+		f.traffic = github.TrafficCounts{Requests: 9, GatewayTimeouts: 2, NoAnswer: 1}
+		var buf bytes.Buffer
+		if err := runNonInteractive(&buf, f, reportRequest{}); err != nil {
+			t.Fatalf("runNonInteractive: %v", err)
+		}
+		if strings.Contains(buf.String(), "this run's") {
+			t.Errorf("a run GitHub did not fail printed the line:\n%s", buf.String())
+		}
+	})
+
+	t.Run("plain stays out of --public-only, like the dashboard's line", func(t *testing.T) {
+		f := newFakeSource()
+		f.publicOnly = true
+		f.traffic = github.TrafficCounts{Requests: 14, ServerErrors: 2}
+		var buf bytes.Buffer
+		if err := runNonInteractive(&buf, f, reportRequest{}); err != nil {
+			t.Fatalf("runNonInteractive: %v", err)
+		}
+		if strings.Contains(buf.String(), "this run's") {
+			t.Errorf("a public-only run printed the line:\n%s", buf.String())
+		}
+	})
+
+	t.Run("plain prints the line when it did", func(t *testing.T) {
+		f := newFakeSource()
+		f.traffic = github.TrafficCounts{Requests: 14, ServerErrors: 2, Throttled: 1}
+		var buf bytes.Buffer
+		if err := runNonInteractive(&buf, f, reportRequest{}); err != nil {
+			t.Fatalf("runNonInteractive: %v", err)
+		}
+		if !strings.Contains(buf.String(), "GitHub failed 3 of this run's 14 requests (2 server errors, 1 throttled).") {
+			t.Errorf("the line is missing or wrong:\n%s", buf.String())
+		}
+	})
 }
