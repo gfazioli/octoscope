@@ -190,8 +190,9 @@ func TestRenderJSONEmptyListsAreArraysNotNull(t *testing.T) {
 			t.Errorf("expected %s in output, got:\n%s", frag, out)
 		}
 	}
-	// A nil rate limit is omitted entirely.
-	if strings.Contains(out, "rate_limit") {
+	// A nil rate limit is omitted entirely. The key with its quotes:
+	// own_traffic's "rate_limited" contains the bare name.
+	if strings.Contains(out, `"rate_limit":`) {
 		t.Errorf("nil rate_limit should be omitted, got:\n%s", out)
 	}
 }
