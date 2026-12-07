@@ -56,9 +56,12 @@ Three of the exclusions are the point of the design:
 - **The gateway clock.** GitHub's gateway kills any request not done in
   10 s and answers 502/504. On a large account that is usually the weight
   of octoscope's own query (`repoFields` alone spends ~6.5 s on a 91-repo
-  account), not GitHub being unwell. Measured on 2026-09-06, every gateway
-  502 on the dashboard query arrived at 10.7–10.9 s, so a 5xx at or after
-  9 s (`gatewayClock`) is a gateway timeout and does not count. A fast 5xx
+  account), not GitHub being unwell. Over 28 hours of a large account's
+  daily use (2026-12-04/05, 7,249 requests), all 33 gateway 502/504s
+  arrived at 10.56–11.39 s, each carrying GitHub's `X-GitHub-Request-Id`
+  (so GitHub's gateway, not a proxy), and 32 of them on the repositories
+  query; the slowest success took 10.54 s. So a 5xx at or after 9 s
+  (`gatewayClock`) is a gateway timeout and does not count. A fast 5xx
   does.
 - **The primary rate limit** is the account's own consumption. It has its
   own screen and its own panel (`%`).
@@ -84,7 +87,10 @@ soon as its status line arrives, and is recorded then.
 Two or more GitHub-side failures inside the last ten minutes
 (`ownTrafficThreshold`, `OwnTrafficWindow`). One is a blip the retry
 already absorbed; two inside ten minutes is a pattern worth a glance. This
-is a display threshold, not a measurement of normal. The window keeps at
+is a display threshold, not a measurement of normal. In the same 28 hours
+there was no GitHub-side failure at all (no fast 5xx, reset or secondary
+throttle; four requests with no answer, all at one instant), so the line
+never showed: it stays quiet on an ordinary day. The window keeps at
 most 4096 observations, so a runaway loop cannot grow it without limit; past
 that the counts are a lower bound, which only ever understates.
 

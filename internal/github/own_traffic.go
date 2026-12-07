@@ -57,10 +57,12 @@ const (
 )
 
 // gatewayClock separates a 5xx that is GitHub failing fast from one that
-// is the gateway's 10-second wall clock killing a slow query. Measured on
-// 2026-09-06, every gateway 502 on the dashboard query arrived at
-// 10.7-10.9 s; GitHub documents the limit as 10 s. Nine seconds leaves room
-// for a clock that answers a little early without catching a fast failure.
+// is the gateway's 10-second wall clock killing a slow query. Over 28 hours
+// of a large account's daily use (2026-12-04/05), all 33 gateway 502/504s
+// arrived at 10.56-11.39 s, each with GitHub's X-GitHub-Request-Id, while
+// the slowest success took 10.54 s; GitHub documents the limit as 10 s.
+// Nine seconds leaves room for a clock that answers a little early without
+// catching a fast failure.
 const gatewayClock = 9 * time.Second
 
 // OwnTrafficWindow is how far back the recent counts look.
