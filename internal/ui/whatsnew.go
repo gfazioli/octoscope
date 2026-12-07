@@ -108,11 +108,11 @@ var whatsNew042 = whatsNewEntry{
 	items: []whatsNewItem{
 		{
 			title: "GitHub failing your requests, as a count",
-			desc:  "When GitHub fails two or more of octoscope's own requests within ten minutes — a fast server error, a dropped connection, a secondary rate limit — a line under the banner says so, with the numbers: GitHub answered 3 of your last 41 requests with a server error in the last 5 min. Often before GitHub's status page has posted anything.",
+			desc:  "When GitHub fails two or more of octoscope's own requests within ten minutes — a fast server error, a connection GitHub reset, a secondary rate limit — a line under the banner says so, with the numbers: GitHub answered 3 of your last 41 requests with a server error in the last 5 min. Often before GitHub's status page has posted anything.",
 		},
 		{
 			title: "The status page, asked at that moment",
-			desc:  "While that line is on, octoscope asks GitHub's status page whether it reports the trouble, and says so when it does not — never that GitHub is fine. On the error screen, after a server error, the note starts with Not your connection.",
+			desc:  "While that line is on, unless check_service_status is off, octoscope asks GitHub's status page whether it reports the trouble, and says so when it does not — never that GitHub is fine. On the error screen, after a server error, the note starts with Not your connection.",
 		},
 		{
 			title: "Left out on purpose",

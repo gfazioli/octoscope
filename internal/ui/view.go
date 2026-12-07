@@ -118,27 +118,7 @@ func (m Model) View() string {
 		available = 20
 	}
 
-	b.WriteString(m.renderHeader(available))
-	b.WriteString("\n")
-	// Update-available notice (v0.19.0): a quiet line under the banner.
-	// Suppressed in --public-only so the fixed tape/screenshot geometry
-	// never shifts, same discipline as the sponsor splash.
-	// GitHub's own status (#119), above the update hint because "GitHub
-	// is down" outranks "a newer octoscope exists". Renders nothing at
-	// all while everything octoscope depends on is operational. Own
-	// traffic (#140) shares the slot: see renderStatusGroup.
-	if line := m.statusGroup(available); line != "" {
-		b.WriteString(line)
-		b.WriteString("\n")
-	}
-	if m.updateAvailable && !m.client.PublicOnly() {
-		b.WriteString(renderUpdateNotice(m.updateLatest, m.updateChannel))
-		b.WriteString("\n")
-	}
-	b.WriteString(renderProfileCard(s, available, m.client.PublicOnly()))
-	b.WriteString("\n")
-	b.WriteString(renderTabBar(m.activeTab, available))
-	b.WriteString("\n")
+	b.WriteString(m.renderTop(s, available))
 
 	// Vertical budget for the tab body. The banner, profile card and
 	// tab bar stay pinned; anything that scrolls (only Repos today)
