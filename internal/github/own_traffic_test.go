@@ -141,11 +141,15 @@ func TestObservingTransportRecordsAnAnswerWhenItsBodyEnds(t *testing.T) {
 	if _, err := io.ReadAll(resp.Body); err != nil {
 		t.Fatal(err)
 	}
+	// Recorded at the end of the stream, before any Close.
+	if n := rec.snapshot(time.Now()).Session.Requests; n != 1 {
+		t.Fatalf("recorded %d once the body ended, want 1 before Close", n)
+	}
 	resp.Body.Close()
 	resp.Body.Close()
 	got := rec.snapshot(time.Now()).Session
 	if got.Requests != 1 || got.GitHubSide() != 0 {
-		t.Errorf("after one clean answer: %+v, want exactly one request and no problem", got)
+		t.Errorf("after one clean answer and two Closes: %+v, want exactly one request and no problem", got)
 	}
 }
 

@@ -241,7 +241,19 @@ func TestStatusGroupHangsAndWraps(t *testing.T) {
 			"impaired": renderStatusGroup(impairedStatus(), sentence, false, width),
 			"silent":   renderStatusGroup(nil, sentence, true, width),
 		} {
-			rows := strings.Split(ansi.Strip(out), "\n")
+			plain := ansi.Strip(out)
+			rows := strings.Split(plain, "\n")
+			if width <= 60 && len(rows) < 2 {
+				t.Errorf("%s at %d: %d row, want the sentence wrapped", name, width, len(rows))
+			}
+			// Wrapping moves words, never drops them.
+			flat := strings.Join(strings.Fields(plain), " ")
+			if !strings.Contains(flat, sentence) {
+				t.Errorf("%s at %d: the sentence lost in wrapping:\n%s", name, width, plain)
+			}
+			if name == "silent" && !strings.Contains(flat, ownTrafficStatusNote) {
+				t.Errorf("silent at %d: the status note lost in wrapping:\n%s", width, plain)
+			}
 			for i, row := range rows {
 				if w := ansi.StringWidth(row); w > width {
 					t.Errorf("%s at %d: row %d is %d columns: %q", name, width, i, w, row)

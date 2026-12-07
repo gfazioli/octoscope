@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strings"
+
 	"github.com/charmbracelet/lipgloss"
 	"github.com/gfazioli/octoscope/internal/github"
 )
@@ -21,27 +23,51 @@ func computeAvailable(width int) int {
 	return a
 }
 
+// renderTop is everything View paints above the tab body, each block
+// ending in a newline. computeTabHeight measures this same string, so
+// the height a key scrolls against is the height View paints: when it
+// counted the blocks on its own it missed the status and update lines
+// and a banner three rows tall hid the bottom of every scrolled view.
+func (m Model) renderTop(s *github.Stats, available int) string {
+	var b strings.Builder
+	b.WriteString(m.renderHeader(available))
+	b.WriteString("\n")
+	// GitHub's own status (#119), above the update hint because "GitHub
+	// is down" outranks "a newer octoscope exists". Renders nothing at
+	// all while everything octoscope depends on is operational. Own
+	// traffic (#140) shares the slot: see renderStatusGroup.
+	if line := m.statusGroup(available); line != "" {
+		b.WriteString(line)
+		b.WriteString("\n")
+	}
+	// Update-available notice (v0.19.0): a quiet line under the banner.
+	// Suppressed in --public-only so the fixed tape/screenshot geometry
+	// never shifts, same discipline as the sponsor splash.
+	if m.updateAvailable && !m.client.PublicOnly() {
+		b.WriteString(renderUpdateNotice(m.updateLatest, m.updateChannel))
+		b.WriteString("\n")
+	}
+	if s != nil {
+		b.WriteString(renderProfileCard(s, available, m.client.PublicOnly()))
+		b.WriteString("\n")
+	}
+	b.WriteString(renderTabBar(m.activeTab, available))
+	b.WriteString("\n")
+	return b.String()
+}
+
 // computeTabHeight returns the vertical room for tab body content,
-// after subtracting the heights of the always-visible chrome (banner,
-// profile card, tab bar, footer) and the outerStyle's vertical
-// padding plus a 1-line gap. Returns 0 when m.height is unknown
-// (signal: no clamp / let the terminal scroll fallback). Floors at 6
-// so even on very short terminals we still hand a usable budget to
-// list tabs that paginate.
+// after subtracting the always-visible chrome (renderTop, footer) and
+// the outerStyle's vertical padding plus a 1-line gap: the same sum
+// View makes. Returns 0 when m.height is unknown (signal: no clamp /
+// let the terminal scroll fallback). Floors at 6 so even on very short
+// terminals we still hand a usable budget to list tabs that paginate.
 func computeTabHeight(m Model) int {
 	if m.height <= 0 {
 		return 0
 	}
 	available := computeAvailable(m.width)
-	s := m.stats
-	if s != nil && m.client.PublicOnly() {
-		s = s.Public()
-	}
-	topLines := lipgloss.Height(m.renderHeader(available)) + 1 // header + \n
-	if s != nil {
-		topLines += lipgloss.Height(renderProfileCard(s, available, m.client.PublicOnly())) + 1
-	}
-	topLines += lipgloss.Height(renderTabBar(m.activeTab, available)) + 1
+	topLines := lipgloss.Height(m.renderTop(m.effectiveStats(), available))
 	footerLines := lipgloss.Height(renderFooterBar(m))
 	h := m.height - topLines - footerLines - 3 // 2 outer padding + 1 gap
 	if h < 6 {
