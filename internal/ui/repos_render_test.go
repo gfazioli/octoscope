@@ -77,7 +77,7 @@ func TestRenderReposTableArchivedLabelWidth(t *testing.T) {
 	}
 	repos[1].IsArchived = true
 
-	out := ansi.Strip(renderReposTable(repos, 0, ReposSortPushed, 0, 0, false))
+	out := ansi.Strip(renderReposTable(repos, 0, ReposSortPushed, 0, 0, false, 120))
 	lines := strings.Split(out, "\n")
 	if len(lines) < 4 {
 		t.Fatalf("expected header + rule + 2 rows, got %d lines", len(lines))
@@ -99,7 +99,7 @@ func TestRenderReposTableArchivedLabelWidth(t *testing.T) {
 	// ceiling the tag fits and the name keeps its 21 cells. Capping first
 	// would leave only 12 for the name — this is what that ordering pins.
 	long := github.Repo{Name: strings.Repeat("a", 30), URL: "https://github.com/me/long", IsArchived: true}
-	out = ansi.Strip(renderReposTable([]github.Repo{long}, 0, ReposSortPushed, 0, 0, false))
+	out = ansi.Strip(renderReposTable([]github.Repo{long}, 0, ReposSortPushed, 0, 0, false, 120))
 	lines = strings.Split(out, "\n")
 	if len(lines) < 3 {
 		t.Fatalf("expected header + rule + 1 row, got %d lines", len(lines))
@@ -119,7 +119,7 @@ func TestRenderReposTableArchivedTagSizesOnlyArchivedRows(t *testing.T) {
 		mkRepo("me", "old", 2),
 	}
 	header := func() string {
-		out := ansi.Strip(renderReposTable(repos, -1, ReposSortPushed, 0, 0, false))
+		out := ansi.Strip(renderReposTable(repos, -1, ReposSortPushed, 0, 0, false, 120))
 		return strings.Split(out, "\n")[0]
 	}
 	want := strings.Index(header(), "Lang")
@@ -140,7 +140,7 @@ func TestRenderReposTableActiveArchivedRowKeepsAccent(t *testing.T) {
 
 	repos := []github.Repo{mkRepo("me", "beta-service", 2)}
 	repos[0].IsArchived = true
-	row := strings.Split(renderReposTable(repos, 0, ReposSortPushed, 0, 0, false), "\n")[2]
+	row := strings.Split(renderReposTable(repos, 0, ReposSortPushed, 0, 0, false, 120), "\n")[2]
 	want := boldStyle.Foreground(colAccent).Render("beta-service")
 	if !strings.Contains(row, want) {
 		t.Errorf("cursor row of an archived repo lost its accent on the name:\n%q\nwant it to contain %q", row, want)

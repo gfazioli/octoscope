@@ -81,7 +81,7 @@ func TestReposTableShowsCommitsOnlyWhenApplied(t *testing.T) {
 	r := mkRepo("alice", "alpha", 5)
 	r.CommitsLastYear = 1234
 
-	with := ansi.Strip(renderReposTable([]github.Repo{r}, 0, ReposSortPushed, 0, 0, true))
+	with := ansi.Strip(renderReposTable([]github.Repo{r}, 0, ReposSortPushed, 0, 0, true, 120))
 	if !strings.Contains(with, "Commits") {
 		t.Errorf("showCommits=true: header lacks Commits:\n%s", with)
 	}
@@ -89,7 +89,7 @@ func TestReposTableShowsCommitsOnlyWhenApplied(t *testing.T) {
 		t.Errorf("showCommits=true: row lacks the count %q:\n%s", formatCompact(1234), with)
 	}
 
-	without := ansi.Strip(renderReposTable([]github.Repo{r}, 0, ReposSortPushed, 0, 0, false))
+	without := ansi.Strip(renderReposTable([]github.Repo{r}, 0, ReposSortPushed, 0, 0, false, 120))
 	if strings.Contains(without, "Commits") || strings.Contains(without, formatCompact(1234)) {
 		t.Errorf("showCommits=false: column or count leaked:\n%s", without)
 	}
