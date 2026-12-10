@@ -742,7 +742,7 @@ func (rm ReposModel) renderReposTab(stats *github.Stats, available, availableHei
 	// owned (rest) row. Watched-repo section sits at the bottom.
 	watchStart := pinCount + restCount
 	_ = watchCount // count is implicit from len(rows) - watchStart
-	table := renderReposTable(rows[offset:end], cursor-offset, mode, pinCount-offset, watchStart-offset, stats.CommitsLastYearApplied)
+	table := renderReposTable(rows[offset:end], cursor-offset, mode, pinCount-offset, watchStart-offset, stats.CommitsLastYearApplied, available)
 
 	hint := keyHints(
 		"↑↓", "move",
@@ -826,7 +826,7 @@ func (rm ReposModel) renderHeaderLine(visible, total, offset, end int, mode Repo
 //
 // Order matters: pinDivider must be ≤ watchDivider; the
 // pinned segment always comes first.
-func renderReposTable(repos []github.Repo, cursorRow int, sortMode ReposSort, pinDivider, watchDivider int, showCommits bool) string {
+func renderReposTable(repos []github.Repo, cursorRow int, sortMode ReposSort, pinDivider, watchDivider int, showCommits bool, available int) string {
 	nameW := len("Name")
 	langW := len("Lang")
 	for _, r := range repos {
@@ -876,11 +876,7 @@ func renderReposTable(repos []github.Repo, cursorRow int, sortMode ReposSort, pi
 		pushedW  = 10 // "Xd ago" / "Xw ago" / "Xmo ago"
 		cursorW  = 2  // "▸ " / "  "
 	)
-	// reposReleaseW (package-level, see below) is the width of
-	// the Release column; kept out of the local block so
-	// formatLatestRelease can read the same value and the two
-	// can never desync.
-	const releaseW = reposReleaseW
+	releaseW := reposReleaseW
 
 	// Column header: plain mutedStyle, except the sorted column gets
 	// activeTabStyle + a trailing chevron so the eye finds it.
@@ -926,6 +922,26 @@ func renderReposTable(repos []github.Repo, cursorRow int, sortMode ReposSort, pi
 		decorate("Release", ReposSortRelease, releaseW, "left"),
 	)
 	header := strings.Join(headerCells, "  ")
+
+	// Measure complete values once so sizing and rendering use the same age,
+	// even if the clock crosses a relative-time boundary during this paint.
+	ages := make([]string, len(repos))
+	wanted := releaseW
+	for i, r := range repos {
+		if r.LatestReleaseTag == "" || r.LatestReleasePublishedAt.IsZero() {
+			continue
+		}
+		ages[i] = formatRelativeAgo(r.LatestReleasePublishedAt)
+		width := cellWidth(r.LatestReleaseTag) + 3 + cellWidth(ages[i])
+		if width > wanted {
+			wanted = width
+		}
+	}
+	if extra := available - cellWidth(header); extra > 0 {
+		releaseW += min(extra, wanted-releaseW)
+		headerCells[len(headerCells)-1] = decorate("Release", ReposSortRelease, releaseW, "left")
+		header = strings.Join(headerCells, "  ")
+	}
 
 	rule := tabRuleStyle.Render(strings.Repeat("─", lipgloss.Width(header)))
 
@@ -981,7 +997,7 @@ func renderReposTable(repos []github.Repo, cursorRow int, sortMode ReposSort, pi
 		issues := padLeftStr(formatCompact(r.OpenIssues), issuesW)
 		prs := padLeftStr(formatCompact(r.OpenPRs), prsW)
 		pushed := padRight(formatRelativeAgo(r.PushedAt), pushedW)
-		release := padRight(formatLatestRelease(r.LatestReleaseTag, r.LatestReleasePublishedAt), releaseW)
+		release := padRight(formatLatestRelease(r.LatestReleaseTag, ages[i], releaseW), releaseW)
 		commits := ""
 		if showCommits {
 			commits = padLeftStr(formatCompact(r.CommitsLastYear), commitsW) + "  "
@@ -1023,37 +1039,21 @@ func renderReposTable(repos []github.Repo, cursorRow int, sortMode ReposSort, pi
 	return strings.Join(out, "\n")
 }
 
-// reposReleaseW is the cell width of the Repos-tab "Release"
-// column. Shared between the column layout in renderReposTable
-// and formatLatestRelease's tag-budget math so the two can't
-// desync if the width ever changes. v1.2.3 (6) + " · " (3) +
-// "Xmo ago" (worst case 8) ≈ 17; 14 fits the common case
-// without clipping and leaves the table dense.
+// reposReleaseW is the baseline cell width of the Repos-tab Release column.
+// It expands only when visible values need it and terminal space permits.
 const reposReleaseW = 14
 
 // formatLatestRelease renders the Repos-tab release column:
-// "tag · Xd" — tag truncated to fit, plus the relative age of
-// publishedAt. Returns an em-dash when the repo has no release
-// so the column stays visually present without making a claim.
-//
-// Lives next to ciDot because the same width budget logic
-// applies and the two are siblings in the v0.13.0 + v0.14.0
-// Repos-tab additions.
-func formatLatestRelease(tag string, publishedAt time.Time) string {
-	if tag == "" || publishedAt.IsZero() {
+// "tag · age", truncating the tag before the age. An empty tag or age
+// means there is no complete release information.
+func formatLatestRelease(tag, age string, width int) string {
+	if tag == "" || age == "" {
 		return "—"
 	}
-	age := formatRelativeAgo(publishedAt)
-	// Available cells: reposReleaseW minus age (≤8 chars worst
-	// case like "12mo ago") minus the " · " separator (3) =
-	// budget for the tag itself. Truncate the tag, not the age,
-	// because the age conveys recency at a glance while a long
-	// tag like "v123.456.789-rc.1" is rarely informative past
-	// its prefix.
 	const overhead = 3 // " · "
-	tagBudget := reposReleaseW - cellWidth(age) - overhead
-	if tagBudget < 4 {
-		tagBudget = 4
+	tagBudget := width - cellWidth(age) - overhead
+	if tagBudget < 1 {
+		return truncate(age, width)
 	}
 	return truncate(tag, tagBudget) + " · " + age
 }
