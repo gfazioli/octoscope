@@ -151,7 +151,13 @@ func TestRenderReposTableActiveArchivedRowKeepsAccent(t *testing.T) {
 // header, the rule and the row share one width, and the labels start over
 // their values, including the sorted column's chevron.
 func TestRenderReposTableHeaderFitsEverySort(t *testing.T) {
-	col := func(line, sub string) int { return cellWidth(line[:max(strings.Index(line, sub), 0)]) }
+	col := func(line, sub string) int {
+		i := strings.Index(line, sub)
+		if i < 0 {
+			t.Fatalf("%q not in %q", sub, line)
+		}
+		return cellWidth(line[:i])
+	}
 	for _, name := range []string{"octoscope", "a"} {
 		r := mkRepo("me", name, 2)
 		r.CommitsLastYear = 1234
