@@ -108,15 +108,15 @@ var whatsNew0421 = whatsNewEntry{
 	items: append([]whatsNewItem{
 		{
 			title: "The Release column uses the room you have",
-			desc:  "The Repos tab cut every release to 14 cells, so even v0.42.0 read v0.4…. The column now widens to the longest release on screen when the terminal has room, and stays as it was when it has not.",
+			desc:  "The Repos tab cut every release to 14 cells, so even v0.42.0 read v0.4…. The column now widens to the longest release on screen when the terminal has room, and keeps its 14 cells when it has not.",
 		},
 		{
 			title: "Headers over their columns, whatever the sort",
-			desc:  "Sorted by CI or by Commits, or by name with only short names on screen, the Repos tab pushed every header after the sorted one two cells right of its values. The sorted column now makes room for its arrow.",
+			desc:  "Sorted by CI or by Commits, or by name with only short names on screen, the Repos tab pushed every header after the sorted one up to two cells right of its values. The sorted column now makes room for its arrow.",
 		},
 		{
 			title: "Thanks, @tbaschak",
-			desc:  "The Release column came in as pull request #284.",
+			desc:  "The wider Release column came in as pull request #284.",
 		},
 	}, carriedFrom("0.42.0", whatsNew042.items[:2])...),
 }
