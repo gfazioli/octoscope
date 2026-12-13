@@ -95,6 +95,31 @@ func TestReposReleaseColumnDoesNotExpandForShortOrMissingReleases(t *testing.T) 
 	}
 }
 
+func TestReposReleaseColumnFitsLongestVisibleRow(t *testing.T) {
+	short := mkRepo("alice", "a", 1)
+	short.LatestReleaseTag = "v1"
+	short.LatestReleasePublishedAt = time.Now().Add(-14 * 24 * time.Hour)
+	long := mkRepo("alice", "b", 1)
+	long.LatestReleaseTag = "v1.2.3-beta.123"
+	long.LatestReleasePublishedAt = short.LatestReleasePublishedAt
+	for _, tc := range []struct {
+		name  string
+		repos []github.Repo
+	}{{"long last", []github.Repo{short, long}}, {"long first", []github.Repo{long, short}}} {
+		t.Run(tc.name, func(t *testing.T) {
+			lines := strings.Split(ansi.Strip(renderReposTable(tc.repos, 0, ReposSortPushed, 0, 0, false, 200)), "\n")
+			if !strings.Contains(strings.Join(lines, "\n"), "v1.2.3-beta.123 · 2w ago") {
+				t.Errorf("longest release was truncated:\n%s", strings.Join(lines, "\n"))
+			}
+			for _, line := range lines {
+				if got := cellWidth(line); got != cellWidth(lines[0]) {
+					t.Errorf("line width = %d, header %d: %q", got, cellWidth(lines[0]), line)
+				}
+			}
+		})
+	}
+}
+
 func TestReposReleaseSectionsAndResize(t *testing.T) {
 	m := behaviourModel(t)
 	m.activeTab = TabRepos
@@ -109,10 +134,23 @@ func TestReposReleaseSectionsAndResize(t *testing.T) {
 		Repositories: []github.Repo{makeRepo("alice", "pinned"), makeRepo("alice", "owned")},
 		WatchedRepos: []github.Repo{makeRepo("org", "watched")},
 	}
+	headerWidth := func(available int) int {
+		for _, line := range strings.Split(ansi.Strip(m.repos.renderReposTab(m.stats, available, 40, m.pinned)), "\n") {
+			if strings.Contains(line, "Release") && strings.Contains(line, "Pushed") {
+				return cellWidth(line)
+			}
+		}
+		return 0
+	}
+	// The table widens past its baseline only as far as the content width
+	// View leaves and the complete label needs; 88 columns leave less than
+	// the complete label, so the column stops at the content width.
+	baseWidth := headerWidth(1)
+	fullWidth := baseWidth + cellWidth("版本-release-123 · 2w ago") - reposReleaseW
 	for _, tc := range []struct {
 		width int
 		full  bool
-	}{{200, true}, {80, false}, {200, true}} {
+	}{{200, true}, {80, false}, {88, false}, {200, true}} {
 		u, _ := m.Update(tea.WindowSizeMsg{Width: tc.width, Height: 60})
 		m = u.(Model)
 		out := ansi.Strip(m.View())
@@ -144,6 +182,9 @@ func TestReposReleaseSectionsAndResize(t *testing.T) {
 		}
 		if rowCount != 3 || ruleCount != 3 {
 			t.Errorf("width %d: got %d rows and %d rules", tc.width, rowCount, ruleCount)
+		}
+		if want := min(max(baseWidth, computeAvailable(tc.width)), fullWidth); tableWidth != want {
+			t.Errorf("width %d: table is %d cells, want %d", tc.width, tableWidth, want)
 		}
 	}
 }
