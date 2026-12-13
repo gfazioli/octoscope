@@ -859,32 +859,48 @@ func renderReposTable(repos []github.Repo, cursorRow int, sortMode ReposSort, pi
 	}
 
 	const (
-		// CI column carries a 2-char "CI" header label (the bare
-		// dot was too cryptic — feedback from first smoke) plus
-		// a single coloured ● glyph per row, padded to the same
-		// width so the row dot stays aligned to the first char
-		// of the header label.
-		ciW     = 2
-		starsW  = 7
-		forksW  = 6
 		issuesW = 6
 		prsW    = 5
-		// commitsW fits the "Commits" header and a compact count
-		// ("1.2k"). The column exists only while showCommits is
-		// true — the opt-in branch ran and its numbers are real.
-		commitsW = 7
-		pushedW  = 10 // "Xd ago" / "Xw ago" / "Xmo ago"
-		cursorW  = 2  // "▸ " / "  "
+		cursorW = 2 // "▸ " / "  "
 	)
+	// CI column carries a 2-char "CI" header label (the bare
+	// dot was too cryptic — feedback from first smoke) over a
+	// single coloured ● glyph per row, padded to the column
+	// width so the dot sits under the label's first char.
+	ciW := 2
+	starsW := 7
+	forksW := 6
+	// commitsW fits the "Commits" header and a compact count
+	// ("1.2k"). The column exists only while showCommits is
+	// true — the opt-in branch ran and its numbers are real.
+	commitsW := 7
+	pushedW := 10 // "Xd ago" / "Xw ago" / "Xmo ago"
 	releaseW := reposReleaseW
+
+	// The sorted column's header is its label plus " ↑" or " ↓", and the
+	// column widens to hold it: otherwise it overhangs its cells and every
+	// label after it drifts right (#286; CI, Commits and short names).
+	sortedLabel := func(label string) string { return label + " " + reposSortChevron[sortMode] }
+	fit := func(label string, s ReposSort, width int) int {
+		if s != sortMode {
+			return width
+		}
+		return max(width, cellWidth(sortedLabel(label)))
+	}
+	ciW = fit("CI", ReposSortCI, ciW)
+	nameW = fit("Name", ReposSortName, nameW)
+	starsW = fit("★", ReposSortStars, starsW)
+	forksW = fit("⑂", ReposSortForks, forksW)
+	commitsW = fit("Commits", ReposSortCommits, commitsW)
+	pushedW = fit("Pushed", ReposSortPushed, pushedW)
+	releaseW = fit("Release", ReposSortRelease, releaseW)
 
 	// Column header: plain mutedStyle, except the sorted column gets
 	// activeTabStyle + a trailing chevron so the eye finds it.
 	decorate := func(label string, s ReposSort, width int, align string) string {
 		if s == sortMode {
 			// Active column: accent + chevron, padded to width.
-			content := label + " " + reposSortChevron[sortMode]
-			styled := activeTabStyle.Render(content)
+			styled := activeTabStyle.Render(sortedLabel(label))
 			if align == "right" {
 				return padLeftStr(styled, width)
 			}
@@ -1021,7 +1037,7 @@ func renderReposTable(repos []github.Repo, cursorRow int, sortMode ReposSort, pi
 		// stays aligned with the 2-char "CI" header label —
 		// padRightRaw is ANSI-aware so the trailing space lands
 		// after the styled glyph rather than inside the escape.
-		ci := padRightRaw(ciDot(r.CIState), 2)
+		ci := padRightRaw(ciDot(r.CIState), ciW)
 
 		out = append(out, marker+ci+"  "+name+"  "+lang+"  "+stars+"  "+forks+"  "+issues+"  "+prs+"  "+commits+pushed+"  "+release)
 

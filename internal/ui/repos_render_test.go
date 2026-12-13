@@ -146,3 +146,23 @@ func TestRenderReposTableActiveArchivedRowKeepsAccent(t *testing.T) {
 		t.Errorf("cursor row of an archived repo lost its accent on the name:\n%q\nwant it to contain %q", row, want)
 	}
 }
+
+// TestRenderReposTableHeaderFitsEverySort pins #286: under every sort the
+// header, the rule and the row share one width, and the labels start over
+// their values, including the sorted column's chevron.
+func TestRenderReposTableHeaderFitsEverySort(t *testing.T) {
+	col := func(line, sub string) int { return cellWidth(line[:max(strings.Index(line, sub), 0)]) }
+	for _, name := range []string{"octoscope", "a"} {
+		r := mkRepo("me", name, 2)
+		r.CommitsLastYear = 1234
+		pushed := formatRelativeAgo(r.PushedAt)
+		for s := ReposSortPushed; s <= ReposSortCommits; s++ {
+			lines := strings.Split(ansi.Strip(renderReposTable([]github.Repo{r}, 0, s, 0, 0, true, 200)), "\n")
+			header, rule, row := lines[0], lines[1], lines[2]
+			if cellWidth(header) != cellWidth(row) || cellWidth(rule) != cellWidth(row) ||
+				col(header, "Name") != col(row, name) || col(header, "Pushed") != col(row, pushed) {
+				t.Errorf("name %q, sort %s: header and row out of step:\n%s\n%s\n%s", name, reposSortLabels[s], header, rule, row)
+			}
+		}
+	}
+}
