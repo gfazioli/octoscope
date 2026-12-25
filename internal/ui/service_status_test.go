@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -372,6 +373,49 @@ func TestErrorScreenCarriesTheDiagnosis(t *testing.T) {
 	}
 }
 
+// A proxy that refused the CONNECT is named on every surface that explains
+// a failure, and GitHub's incident is not offered as the cause: GitHub was
+// never asked (#281).
+func TestRefusedProxyIsNamedAndGitHubIsNot(t *testing.T) {
+	refused := &github.FetchError{Reason: github.ReasonProxy, Err: &url.Error{
+		Op: "Post", URL: "https://api.github.com/graphql", Err: &github.ProxyRefusedError{StatusCode: 502},
+	}}
+	m := newStatusTestModel(t)
+	m.width = 200
+	m.stats = nil
+	m.loading = false
+	m.serviceStatus = impairedStatus()
+	m.serviceStatusAt = time.Now()
+	next, _ := m.Update(fetchMsg{err: refused, at: time.Now()})
+	out := flat(next.(Model).View())
+	for _, want := range []string{
+		"Your proxy refused the connection",
+		"It answered 502 Bad Gateway, so the request never reached GitHub.",
+		"Check HTTPS_PROXY or the proxy itself, then press r.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("error screen is missing %q:\n%s", want, out)
+		}
+	}
+	for _, bad := range []string{"hiccup", "not octoscope", "Pull Requests partially down"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("error screen says %q about a request GitHub never saw:\n%s", bad, out)
+		}
+	}
+
+	m = next.(Model)
+	if got := ansi.Strip(renderErrorLine(m)); got != "proxy refused the connection · retrying" {
+		t.Errorf("footer = %q", got)
+	}
+	for name, hint := range map[string]string{
+		"feed": feedErrorHint(github.ReasonProxy), "inbox": inboxErrorHint(github.ReasonProxy),
+	} {
+		if !strings.Contains(hint, "proxy") {
+			t.Errorf("%s hint does not name the proxy: %q", name, hint)
+		}
+	}
+}
+
 // A GitHub incident explains a 502 or a dead connection. It does not
 // explain a rejected token or a spent rate-limit budget, and pinning
 // those on GitHub would bury a correct diagnosis under an irrelevant
@@ -390,6 +434,7 @@ func TestOnlyPlausibleFailuresGetBlamedOnGitHub(t *testing.T) {
 		{github.ReasonNotFound, false},
 		{github.ReasonRateLimitPrimary, false},
 		{github.ReasonRateLimitSecondary, false},
+		{github.ReasonProxy, false},
 	} {
 		if got := serviceStatusExplains(tc.reason); got != tc.want {
 			t.Errorf("serviceStatusExplains(%v) = %v, want %v", tc.reason, got, tc.want)

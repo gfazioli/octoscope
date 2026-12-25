@@ -120,8 +120,7 @@ func (m Model) statusGroup(width int) string {
 // and every request in the window reached GitHub: an answer came back, so
 // the network did. Under a network error the last attempt got no answer,
 // and that lead would contradict the title; a request in the window that
-// got none (a proxy refusing the CONNECT is filed with server errors by
-// classifyErr) leaves the connection in question. Either way the block
+// got none leaves the connection in question. Either way the block
 // states the count and stops.
 func (m Model) errorScreenNote() string {
 	if !serviceStatusExplains(m.errReason) {

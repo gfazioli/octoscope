@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -66,10 +65,9 @@ func TestOutcomeOfErr(t *testing.T) {
 		{"stream reset by GitHub", context.Background(), errors.New("stream error: stream ID 3; CANCEL; received from peer"), outcomeReset},
 		{"GOAWAY", context.Background(), errors.New("http2: server sent GOAWAY and closed the connection"), outcomeReset},
 		{"no DNS", context.Background(), errors.New("dial tcp: lookup api.github.com: no such host"), outcomeNoAnswer},
-		// net/http's own text for a CONNECT a proxy answered with 502: the
-		// request never reached GitHub, though classifyErr calls it a
-		// server error for the retry's sake.
-		{"a proxy refusing the CONNECT", context.Background(), &url.Error{Op: "Post", URL: "https://api.github.com/graphql", Err: errors.New("Bad Gateway")}, outcomeNoAnswer},
+		// A CONNECT a proxy answered with 502: the request never reached
+		// GitHub.
+		{"a proxy refusing the CONNECT", context.Background(), &ProxyRefusedError{StatusCode: 502}, outcomeNoAnswer},
 		{"our deadline", expired, context.DeadlineExceeded, outcomeNoAnswer},
 		// A spent deadline is no answer whatever the text says.
 		{"our deadline, in a peer reset's words", expired, errors.New("stream error: stream ID 3; CANCEL; received from peer"), outcomeNoAnswer},

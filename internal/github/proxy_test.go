@@ -1,0 +1,157 @@
+package github
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"golang.org/x/oauth2"
+)
+
+// throughProxy points the transport New built at proxy, and hands it back.
+// It digs the transport out of the client rather than building one, so a
+// New that stopped using proxyAwareTransport would fail these tests.
+func throughProxy(t *testing.T, c *Client, proxy string) *http.Transport {
+	t.Helper()
+	base := c.rest.Transport.(*observingTransport).base
+	if o, ok := base.(*oauth2.Transport); ok {
+		base = o.Base
+	}
+	tr, ok := base.(*http.Transport)
+	if !ok {
+		t.Fatalf("New's transport is a %T, want *http.Transport", base)
+	}
+	u, err := url.Parse(proxy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr.Proxy = http.ProxyURL(u)
+	return tr
+}
+
+// newProxyTestClients builds the two clients New can return.
+func newProxyTestClients(t *testing.T) map[string]*Client {
+	t.Helper()
+	t.Setenv("GITHUB_TOKEN", "test-token-not-used")
+	authed, err := New("", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GITHUB_TOKEN", "")
+	t.Setenv("PATH", t.TempDir()) // no gh to ask
+	anonymous, err := New("octocat", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !authed.authenticated || anonymous.authenticated {
+		t.Fatalf("authenticated = %v / %v, want true / false", authed.authenticated, anonymous.authenticated)
+	}
+	return map[string]*Client{"authenticated": authed, "anonymous": anonymous}
+}
+
+// A proxy that refuses the CONNECT is the proxy's failure, whatever the
+// status (#281): never GitHub's hiccup, never a rejected token, and not
+// worth a retry.
+func TestProxyRefusingTheConnectIsNotGitHub(t *testing.T) {
+	for _, tc := range []struct {
+		code   int
+		status string
+	}{
+		{502, "502 Bad Gateway"},
+		{503, "503 Service Unavailable"},
+		{407, "407 Proxy Authentication Required"},
+		{401, "401 Unauthorized"},
+		{404, "404 Not Found"},
+		{299, "299"},
+	} {
+		for name, c := range newProxyTestClients(t) {
+			t.Run(tc.status+"/"+name, func(t *testing.T) {
+				var connects, other atomic.Int64
+				proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != http.MethodConnect || r.Host != "api.github.com:443" {
+						other.Add(1)
+					}
+					connects.Add(1)
+					w.WriteHeader(tc.code)
+				}))
+				defer proxy.Close()
+				throughProxy(t, c, proxy.URL)
+
+				attempts := 0
+				_, err := RetryTransient(func(ctx context.Context) (*Stats, error) {
+					attempts++
+					return c.FetchStats(ctx)
+				}, TransientAttempts, time.Millisecond, 10*time.Second)
+
+				var fe *FetchError
+				if !errors.As(err, &fe) || fe.Reason != ReasonProxy {
+					t.Fatalf("FetchStats err = %v, want a FetchError with ReasonProxy", err)
+				}
+				var refused *ProxyRefusedError
+				if !errors.As(err, &refused) || refused.Status() != tc.status {
+					t.Errorf("the error does not carry the proxy's %q: %v", tc.status, err)
+				}
+				if attempts != 1 {
+					t.Errorf("fetched %d times, want 1: the proxy will say the same thing again", attempts)
+				}
+				if connects.Load() == 0 || other.Load() != 0 {
+					t.Errorf("the proxy saw %d CONNECTs and %d other requests; want some and none", connects.Load(), other.Load())
+				}
+				if got := c.OwnTraffic(time.Now()).Session; got.GitHubSide() != 0 || got.NoAnswer != got.Requests {
+					t.Errorf("own traffic = %+v, want every request unanswered and none on GitHub", got)
+				}
+			})
+		}
+	}
+}
+
+// A proxy that opens the tunnel is out of the way: the answer is GitHub's
+// and is read as GitHub's, a 502 included.
+func TestProxyThatConnectsChangesNothing(t *testing.T) {
+	github := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer github.Close()
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up, err := net.Dial("tcp", strings.TrimPrefix(github.URL, "https://"))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		down, buf, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		go func() { _, _ = io.Copy(up, buf); _ = up.Close() }()
+		_, _ = io.Copy(down, up)
+		_ = down.Close()
+	}))
+	defer proxy.Close()
+
+	for name, c := range newProxyTestClients(t) {
+		t.Run(name, func(t *testing.T) {
+			tr := throughProxy(t, c, proxy.URL)
+			tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} // the test server's own certificate
+			defer tr.CloseIdleConnections()
+			_, err := c.FetchStats(context.Background())
+			var fe *FetchError
+			if !errors.As(err, &fe) || fe.Reason != ReasonServer {
+				t.Fatalf("FetchStats err = %v, want GitHub's 502 as ReasonServer", err)
+			}
+			if got := c.OwnTraffic(time.Now()).Session; got.ServerErrors == 0 || got.NoAnswer != 0 {
+				t.Errorf("own traffic = %+v, want GitHub's server errors", got)
+			}
+		})
+	}
+}

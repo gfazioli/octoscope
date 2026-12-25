@@ -38,7 +38,7 @@ import (
 // they're just numbers, not leaking titles or repo names.
 type Client struct {
 	gql           *githubv4.Client
-	rest          *http.Client // shares the oauth2 transport with gql; never nil — falls back to http.DefaultClient for unauthenticated sessions
+	rest          *http.Client // the client gql runs on too, token or not; never nil
 	authenticated bool
 	tokenSource   auth.Source // where the token came from — drives auth-error hints, never holds the token
 	login         string
@@ -310,6 +310,7 @@ const (
 	ReasonNotFound                            // queried resource doesn't exist for this token (deleted / renamed / invisible)
 	ReasonNetwork                             // DNS, TCP, TLS, context timeout
 	ReasonServer                              // 5xx, HTTP/2 stream error (RST_STREAM/GOAWAY), or GraphQL-level error
+	ReasonProxy                               // an HTTP proxy refused the CONNECT; GitHub was never asked
 )
 
 // FetchError wraps the original error with a classified reason. Kept
@@ -694,12 +695,13 @@ func sameHostRedirects(req *http.Request, via []*http.Request) error {
 // dashboard will burn through the 60/h limit quickly).
 func New(login string, opts Options) (*Client, error) {
 	token, tokenSrc := auth.TokenSource()
-	var httpClient *http.Client
-	authed := false
-	if token != "" {
-		src := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})
-		httpClient = oauth2.NewClient(context.Background(), src)
-		authed = true
+	transport := proxyAwareTransport()
+	authed := token != ""
+	if authed {
+		transport = &oauth2.Transport{
+			Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token}),
+			Base:   transport,
+		}
 	}
 	if login == "" && !authed {
 		return nil, errors.New(
@@ -708,21 +710,17 @@ func New(login string, opts Options) (*Client, error) {
 				"or pass a username: octoscope <username>",
 		)
 	}
-	// One client for both APIs, a copy so the redirect policy never
-	// touches http.DefaultClient.
-	base := httpClient
-	if base == nil {
-		base = http.DefaultClient
-	}
-	hc := *base
-	hc.CheckRedirect = sameHostRedirects
-	// Every GraphQL and REST request passes through this one transport,
-	// so watching it sees all of octoscope's own traffic and nothing else.
+	// One client for both APIs. Every GraphQL and REST request passes
+	// through this one transport, so watching it sees all of octoscope's
+	// own traffic and nothing else.
 	traffic := &trafficRecorder{}
-	hc.Transport = newObservingTransport(hc.Transport, traffic)
+	hc := &http.Client{
+		Transport:     newObservingTransport(transport, traffic),
+		CheckRedirect: sameHostRedirects,
+	}
 	c := &Client{
-		gql:           githubv4.NewClient(&hc),
-		rest:          &hc,
+		gql:           githubv4.NewClient(hc),
+		rest:          hc,
 		authenticated: authed,
 		tokenSource:   tokenSrc,
 		login:         login,
@@ -1594,6 +1592,10 @@ func classifyErr(ctx context.Context, err error) FetchErrorReason {
 	}
 	if ctx.Err() == context.DeadlineExceeded || errors.Is(err, context.DeadlineExceeded) {
 		return ReasonNetwork
+	}
+	var refused *ProxyRefusedError
+	if errors.As(err, &refused) {
+		return ReasonProxy
 	}
 	msg := strings.ToLower(err.Error())
 	switch {

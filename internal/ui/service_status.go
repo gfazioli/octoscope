@@ -228,9 +228,10 @@ func serviceIncidentNote(st *github.ServiceStatus) string {
 // then, underneath, "very likely not octoscope". Both sentences were
 // true, and together they were worse than either alone — a correct
 // diagnosis muddied by an irrelevant one. A 401 is not what a partial
-// outage looks like, an exhausted hourly budget is the user's own, and a
-// warning that fires where it does not apply is exactly the kind people
-// learn to dismiss.
+// outage looks like, an exhausted hourly budget is the user's own, a proxy
+// that refused the connection never let GitHub answer, and a warning that
+// fires where it does not apply is exactly the kind people learn to
+// dismiss.
 //
 // The dashboard banner stays unconditional because it is information.
 // This gate exists because the error screen makes a causal claim, and a
