@@ -371,8 +371,7 @@ type issueDetailFetchedMsg struct {
 }
 
 // fetchIssueDetailCmd builds the BubbleTea command that pulls
-// the issue detail off the network. 30s timeout (same as
-// dashboard fetch).
+// the issue detail off the network, with the PR detail's 30s.
 func fetchIssueDetailCmd(client *github.Client, owner, name string, number int, url string) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

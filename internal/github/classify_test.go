@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // TestClassifyErr pins the reason mapping, especially that transient
@@ -84,13 +85,15 @@ func TestResetOnStream401(t *testing.T) {
 	srv.StartTLS()
 	defer srv.Close()
 
+	client := srv.Client()
+	client.Timeout = 10 * time.Second
 	var err error
 	for range 201 {
 		if err != nil {
 			t.Fatalf("request %d failed before the reset: %v", served.Load(), err)
 		}
 		var resp *http.Response
-		if resp, err = srv.Client().Get(srv.URL); err == nil {
+		if resp, err = client.Get(srv.URL); err == nil {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			_ = resp.Body.Close()
 		}

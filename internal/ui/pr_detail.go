@@ -613,8 +613,7 @@ type prDetailFetchedMsg struct {
 }
 
 // fetchPRDetailCmd builds the BubbleTea command that pulls the
-// PR detail off the network. 30s timeout matches the dashboard
-// fetch (set in v0.10.1) — same headroom for transient
+// PR detail off the network, with 30s of headroom for transient
 // network slowdowns.
 func fetchPRDetailCmd(client *github.Client, owner, name string, number int, url string) tea.Cmd {
 	return func() tea.Msg {

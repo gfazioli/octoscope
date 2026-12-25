@@ -116,7 +116,7 @@ var whatsNew043 = whatsNewEntry{
 		},
 		{
 			title: "Repositories arrive in smaller pages",
-			desc:  "On a large account, 100 repositories at a time took about 7 of the 10 seconds GitHub gives a request, and one request in 30 ran out and had to start over. They come 50 at a time now: half the time each, and the whole refresh takes what it did. Accounts with more than about 420 repositories, which never finished loading, do.",
+			desc:  "On a large account, 100 repositories at a time took about 7 of the 10 seconds GitHub gives a request, and one request in 30 ran out and had to start over. They come 50 at a time now: half the time each, and the whole refresh takes what it did. Accounts with more than about 420 repositories load now; before, they never did.",
 		},
 	},
 }
