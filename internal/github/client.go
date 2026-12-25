@@ -719,6 +719,7 @@ func New(login string, opts Options) (*Client, error) {
 	hc := &http.Client{
 		Transport:     newObservingTransport(transport, traffic),
 		CheckRedirect: sameHostRedirects,
+		Timeout:       requestTimeout,
 	}
 	c := &Client{
 		gql:           githubv4.NewClient(hc),
@@ -1150,10 +1151,10 @@ func (c *Client) fetchRepoCommitFieldsPaged(ctx context.Context, viewerID github
 // maxRepoPages bounds the three repository walks, which all page at 50,
 // so they cover the same 500 repositories. Pages are sequential
 // (each needs the previous page's endCursor), so the page count
-// multiplies the dashboard-fetch wall-clock against the 30s timeout in
-// model.go. 500 covers the vast majority of accounts; beyond it the
-// aggregates are still far closer to the truth than the old hard 100
-// cap — a pathological account just isn't walked to the very end.
+// multiplies the dashboard fetch's wall-clock: 34-36 s for all ten,
+// inside FetchStatsTimeout. 500 covers the vast majority of accounts;
+// beyond it the aggregates are still far closer to the truth than the old
+// hard 100 cap — a pathological account just isn't walked to the very end.
 // Mirrors the bounded-fan-out discipline used for watched repos and
 // star history.
 const maxRepoPages = 10

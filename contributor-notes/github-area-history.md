@@ -137,6 +137,12 @@ The same on a public account with more than 500: 34–36 s for the 500 the
 walk covers, at either page size. Time follows the repositories asked for,
 not the requests, so a smaller page costs nothing but one point each.
 
+Those 34–36 s were also past the 30 s one attempt of the fetch was given,
+so an account with more than about 420 repositories never loaded: 0.42.1
+on that account ends at 30.1 s with a deadline exceeded. Since v0.43.0
+the 30 s bound each request (`requestTimeout`) and the attempt has 60
+(`FetchStatsTimeout`).
+
 These patterns hit that clock on a ~74-repo account in early 2026 and
 again on 91 repos in September, always as HTTP 502 *from the proxy*:
 
@@ -224,7 +230,7 @@ again on 91 repos in September, always as HTTP 502 *from the proxy*:
    estimate complexity.** Run the full query with the field against
    the busiest account available, **five times**, and read the
    spread against 10 s — `rateLimit.cost` will say 1 either way.
-   Anything past ~7 s on the list fetch belongs in its own parallel
+   Anything past ~6 s a page on the list fetch belongs in its own parallel
    branch. `languages(first: 10)` × 100 repos is already inside the
    6.5 s the list fetch spends; `defaultBranchRef.target.statusCheckRollup`
    inline on 100 repos pushed it over. New nested aggregates ride on

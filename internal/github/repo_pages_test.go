@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/shurcooL/githubv4"
 )
@@ -51,6 +52,19 @@ func (p *pagedRepos) route(body string) (int, string) {
 	}
 	return 200, fmt.Sprintf(`{"data":{"viewer":{"repositories":{"nodes":[%s],"pageInfo":{"hasNextPage":%t,"endCursor":"%d"}}},"rateLimit":{"cost":1,"limit":5000,"remaining":4000}}}`,
 		strings.Join(nodes, ","), end < p.owned, end)
+}
+
+// The whole walk fits in the time one attempt is given: ten pages at the
+// slowest page measured, 4.3 s (#283). With 30 s an account with 500
+// repositories never loaded.
+func TestTheFetchTimeoutCoversTheWalk(t *testing.T) {
+	const slowestPage = 4300 * time.Millisecond
+	if walk := maxRepoPages * slowestPage; FetchStatsTimeout < walk {
+		t.Errorf("FetchStatsTimeout = %v, and walking %d pages takes up to %v", FetchStatsTimeout, maxRepoPages, walk)
+	}
+	if requestTimeout >= FetchStatsTimeout {
+		t.Errorf("requestTimeout = %v, no shorter than the whole fetch's %v", requestTimeout, FetchStatsTimeout)
+	}
 }
 
 // The two mandatory repository walks ask for at most 50 repositories a
