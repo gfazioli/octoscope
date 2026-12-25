@@ -103,6 +103,24 @@ var whatsNew033 = whatsNewEntry{
 	},
 }
 
+var whatsNew043 = whatsNewEntry{
+	headline: "When the network trips, the right thing gets the blame.",
+	items: []whatsNewItem{
+		{
+			title: "A proxy that says no is named",
+			desc:  "Behind an HTTP proxy that refused the connection, octoscope said \"GitHub had a hiccup\" and tried again. GitHub had never been asked. The screen now names the proxy and the status it answered, 502 and 407 alike, and no longer retries on the spot what the proxy would refuse again.",
+		},
+		{
+			title: "A dropped request is not a rejected token",
+			desc:  "When GitHub drops a request mid-flight, the error carries the number of the stream it was on. On number 401 octoscope read a rejected token, took the dashboard down and asked you for a new one. A status code now counts only where it is one, so a drop is retried like any other blip.",
+		},
+		{
+			title: "Repositories arrive in smaller pages",
+			desc:  "Your repositories came 100 at a time, about 7 of the 10 seconds GitHub gives a request, and on a large account one in 30 ran out and had to start over. They come 50 at a time now: each request takes about half as long, and the whole refresh takes what it did.",
+		},
+	},
+}
+
 var whatsNew0421 = whatsNewEntry{
 	headline: "Release tags in full, and headers over their columns.",
 	items: append([]whatsNewItem{
@@ -405,6 +423,7 @@ var whatsNew = map[string]whatsNewEntry{
 	// the cask's binary was killed by Gatekeeper on macOS — with nothing a
 	// reader of this tab would act on beyond having upgraded. 0.36.1 does the
 	// same for 0.36.0: its one change is this tab fitting a narrow terminal.
+	"0.43.0": whatsNew043,
 	"0.42.1": whatsNew0421,
 	"0.42.0": whatsNew042,
 	"0.41.3": whatsNew0413,
