@@ -10,8 +10,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1581,11 +1583,33 @@ type rateLimitFields struct {
 	ResetAt   githubv4.DateTime
 }
 
+// httpStatusPattern matches the one wording in which an error reaching
+// classifyErr carries an HTTP status: the GraphQL client's "non-200 OK
+// status code: 502 Bad Gateway body: …". The status comes before the body,
+// so the first match is the status and never something the body quotes.
+var httpStatusPattern = regexp.MustCompile(`status code: (\d{3})\b`)
+
+// httpStatusOf reads that status, or 0 when the error carries none.
+func httpStatusOf(err error) int {
+	m := httpStatusPattern.FindStringSubmatch(err.Error())
+	if m == nil {
+		return 0
+	}
+	code, _ := strconv.Atoi(m[1]) // three digits, by the pattern
+	return code
+}
+
 // classifyErr inspects the error from a GraphQL round-trip and tags
 // it with a FetchErrorReason. Pattern matching on err.Error() is
 // blunt but avoids tying the UI to oauth2/http internals — the
-// relevant signals (status codes, GitHub's "rate limit exceeded"
-// message, secondary-limit wording) are all stable.
+// relevant signals (GitHub's "rate limit exceeded" message,
+// secondary-limit wording) are all stable.
+//
+// Digits are the exception, and are never matched loose. A stream number
+// ("stream ID 401"), a pull request's URL ("/pulls/404/files") and the
+// request ID GitHub quotes in a GraphQL error ("0401:3C5F:…") all carry
+// them, and each once read as a rejected token or a missing resource. A
+// status counts only where httpStatusOf finds one.
 func classifyErr(ctx context.Context, err error) FetchErrorReason {
 	if err == nil {
 		return ReasonUnknown
@@ -1597,8 +1621,22 @@ func classifyErr(ctx context.Context, err error) FetchErrorReason {
 	if errors.As(err, &refused) {
 		return ReasonProxy
 	}
+	// *url.Error puts the request's method and URL in front of the cause.
+	// Only the cause says what went wrong.
+	var ue *url.Error
+	if errors.As(err, &ue) && ue.Err != nil {
+		err = ue.Err
+	}
+	status := httpStatusOf(err)
 	msg := strings.ToLower(err.Error())
 	switch {
+	// HTTP/2 transport errors, mostly the peer (GitHub) under load:
+	// RST_STREAM / GOAWAY surface as "stream error: … CANCEL; received
+	// from peer" or "http2: …". Same transient gateway-congestion class as
+	// a 502, so retry-worthy. Matched first, and by how the error opens.
+	case strings.HasPrefix(msg, "stream error:"),
+		strings.HasPrefix(msg, "http2:"):
+		return ReasonServer
 	case strings.Contains(msg, "secondary rate limit"),
 		strings.Contains(msg, "abuse detection"):
 		return ReasonRateLimitSecondary
@@ -1612,16 +1650,22 @@ func classifyErr(ctx context.Context, err error) FetchErrorReason {
 		strings.Contains(msg, "resource not accessible"),
 		strings.Contains(msg, "must have admin"):
 		return ReasonAuthScope
-	case strings.Contains(msg, "bad credentials"),
-		strings.Contains(msg, "401"),
+	case status == http.StatusUnauthorized,
+		strings.Contains(msg, "bad credentials"),
 		strings.Contains(msg, "requires authentication"):
 		return ReasonAuth
 	// NOT_FOUND: the queried resource doesn't exist for this token
 	// (deleted, renamed, or private-and-invisible). Distinct from the
 	// transient classes — retrying won't make it reappear.
-	case strings.Contains(msg, "could not resolve to"),
-		strings.Contains(msg, "404"):
+	case status == http.StatusNotFound,
+		strings.Contains(msg, "could not resolve to"):
 		return ReasonNotFound
+	case status >= 500:
+		return ReasonServer
+	// Any other status is still an answer, so the network worked: "tls" or
+	// "eof" somewhere in its body is not one of the failures below.
+	case status != 0:
+		return ReasonUnknown
 	case strings.Contains(msg, "no such host"),
 		strings.Contains(msg, "connection refused"),
 		strings.Contains(msg, "network is unreachable"),
@@ -1629,22 +1673,10 @@ func classifyErr(ctx context.Context, err error) FetchErrorReason {
 		strings.Contains(msg, "tls"),
 		strings.Contains(msg, "eof"):
 		return ReasonNetwork
-	case strings.Contains(msg, "500"),
-		strings.Contains(msg, "502"),
-		strings.Contains(msg, "503"),
-		strings.Contains(msg, "504"),
-		strings.Contains(msg, "internal server error"),
+	// The same failures in words alone, as an error inside a 200 answer.
+	case strings.Contains(msg, "internal server error"),
 		strings.Contains(msg, "bad gateway"),
-		strings.Contains(msg, "service unavailable"),
-		// HTTP/2 transport errors from the peer (GitHub) under load:
-		// RST_STREAM / GOAWAY surface as "stream error: ... CANCEL;
-		// received from peer" or "http2: ...". Same transient
-		// gateway-congestion class as a 502 — retry-worthy. (Kept off
-		// bare "cancel" so it can't swallow a context-cancellation.)
-		strings.Contains(msg, "stream error"),
-		strings.Contains(msg, "received from peer"),
-		strings.Contains(msg, "http2:"),
-		strings.Contains(msg, "goaway"):
+		strings.Contains(msg, "service unavailable"):
 		return ReasonServer
 	}
 	return ReasonUnknown
