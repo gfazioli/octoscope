@@ -18,6 +18,17 @@ const (
 	TransientBackoff  = 800 * time.Millisecond
 )
 
+// FetchStatsTimeout bounds one attempt of the dashboard fetch, and
+// requestTimeout every single request in it. Two bounds, because the fetch
+// walks the repositories page after page: up to 500 of them take 34-36 s
+// (#283), so one 30 s bound over everything meant that an account with
+// more than about 420 never loaded at all, while a request that hangs has
+// no business holding the screen for longer than that.
+const (
+	FetchStatsTimeout = 60 * time.Second
+	requestTimeout    = 30 * time.Second
+)
+
 // RetryTransient runs fetch up to `attempts` times, retrying ONLY a
 // transient ReasonServer error (5xx — typically a 502 — or an HTTP/2
 // transport failure) after `backoff`, doubled each round. Success and

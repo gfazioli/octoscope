@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,10 +18,9 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// throughProxy points the transport New built at proxy, and hands it back.
-// It digs the transport out of the client rather than building one, so a
+// apiTransport digs out of the client the transport New built, so that a
 // New that stopped using proxyAwareTransport would fail these tests.
-func throughProxy(t *testing.T, c *Client, proxy string) *http.Transport {
+func apiTransport(t *testing.T, c *Client) *http.Transport {
 	t.Helper()
 	base := c.rest.Transport.(*observingTransport).base
 	if o, ok := base.(*oauth2.Transport); ok {
@@ -30,6 +30,13 @@ func throughProxy(t *testing.T, c *Client, proxy string) *http.Transport {
 	if !ok {
 		t.Fatalf("New's transport is a %T, want *http.Transport", base)
 	}
+	return tr
+}
+
+// throughProxy points that transport at proxy.
+func throughProxy(t *testing.T, c *Client, proxy string) *http.Transport {
+	t.Helper()
+	tr := apiTransport(t, c)
 	u, err := url.Parse(proxy)
 	if err != nil {
 		t.Fatal(err)
@@ -111,6 +118,43 @@ func TestProxyRefusingTheConnectIsNotGitHub(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The transport New builds is the default one in everything but the hook:
+// the proxy comes from the environment, HTTP/2 is still asked for, and a
+// request that hangs is given up on before the whole fetch is.
+func TestNewKeepsTheDefaultTransportsBehaviour(t *testing.T) {
+	for name, c := range newProxyTestClients(t) {
+		tr := apiTransport(t, c)
+		if reflect.ValueOf(tr.Proxy).Pointer() != reflect.ValueOf(http.ProxyFromEnvironment).Pointer() {
+			t.Errorf("%s: the proxy does not come from the environment", name)
+		}
+		if !tr.ForceAttemptHTTP2 {
+			t.Errorf("%s: HTTP/2 is off", name)
+		}
+		if c.rest.Timeout != requestTimeout {
+			t.Errorf("%s: a request may take %v, want %v", name, c.rest.Timeout, requestTimeout)
+		}
+	}
+}
+
+// A request GitHub never answers ends at the client's own timeout, whatever
+// is left of the fetch's, and reads as the network.
+func TestHungRequestEndsAtTheRequestTimeout(t *testing.T) {
+	hang := make(chan struct{})
+	c := newRoutingGQLClient(t, func(string) (int, string) { <-hang; return 200, `{}` })
+	defer close(hang)
+	c.rest.Timeout = 50 * time.Millisecond
+
+	start := time.Now()
+	_, err := c.FetchStats(context.Background())
+	var fe *FetchError
+	if !errors.As(err, &fe) || fe.Reason != ReasonNetwork {
+		t.Fatalf("FetchStats err = %v, want ReasonNetwork", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("gave up after %v", d)
 	}
 }
 

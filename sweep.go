@@ -29,7 +29,7 @@ type sweepSource interface {
 // failed run, because "is anything of mine compromised" needs every
 // answer, the unreadable ones included.
 func runSweep(stdout, stderr io.Writer, client sweepSource, asJSON bool) error {
-	stats, err := retryReport(30*time.Second, client.FetchStats)
+	stats, err := retryReport(github.FetchStatsTimeout, client.FetchStats)
 	if err != nil {
 		return err
 	}

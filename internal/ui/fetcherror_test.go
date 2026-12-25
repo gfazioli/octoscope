@@ -23,8 +23,8 @@ func TestDashboardFetchRetriesTransientErrors(t *testing.T) {
 	stats, err := retryDashboardFetch(func(ctx context.Context) (*github.Stats, error) {
 		calls++
 		// The dashboard's budget per attempt, not the report's or none.
-		if d, ok := ctx.Deadline(); !ok || time.Until(d) > fetchStatsTimeout || time.Until(d) < fetchStatsTimeout-5*time.Second {
-			t.Errorf("attempt %d ran with deadline %v (ok=%v), want ~%v", calls, time.Until(d), ok, fetchStatsTimeout)
+		if d, ok := ctx.Deadline(); !ok || time.Until(d) > github.FetchStatsTimeout || time.Until(d) < github.FetchStatsTimeout-5*time.Second {
+			t.Errorf("attempt %d ran with deadline %v (ok=%v), want ~%v", calls, time.Until(d), ok, github.FetchStatsTimeout)
 		}
 		if calls < github.TransientAttempts {
 			return nil, &github.FetchError{Reason: github.ReasonServer, Err: errors.New("502 bad gateway")}

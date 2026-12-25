@@ -248,7 +248,7 @@ func dashboardCacheDir(enabled bool, dir func() (string, error), stderr io.Write
 }
 
 // extraFetchTimeout bounds each optional request (--activity, --inbox) on
-// its own, separate from the dashboard fetch's 30s. Shorter, because each
+// its own, separate from the dashboard fetch's. Shorter, because each
 // is one REST call against a single page rather than the whole GraphQL
 // document.
 const extraFetchTimeout = 10 * time.Second
@@ -267,8 +267,8 @@ type reportRequest struct {
 // then returns. It honours the client's public-only filter (applied here
 // the same way the TUI applies it at render time) and never starts the
 // BubbleTea program. Every request goes through the TUI's transient-5xx
-// retry (github.RetryTransient), with the TUI's 30s per attempt for the
-// dashboard fetch.
+// retry (github.RetryTransient), with the TUI's timeout per attempt for
+// the dashboard fetch.
 // reportSource is the part of *github.Client that the non-interactive
 // report actually uses. It exists so runNonInteractive can be driven by a
 // test: the concrete client builds its own transport in github.New and
@@ -299,7 +299,7 @@ func retryReport[T any](timeout time.Duration, fetch func(context.Context) (T, e
 }
 
 func runNonInteractive(w io.Writer, client reportSource, req reportRequest) error {
-	stats, err := retryReport(30*time.Second, client.FetchStats)
+	stats, err := retryReport(github.FetchStatsTimeout, client.FetchStats)
 	if err != nil {
 		return err
 	}
@@ -314,7 +314,7 @@ func runNonInteractive(w io.Writer, client reportSource, req reportRequest) erro
 	// it needs the login, and FetchStats is what resolves it.
 	//
 	// Its own deadline, deliberately, rather than the remainder of the
-	// stats one. Sharing a 30s budget means a FetchStats that took 29.9s
+	// stats one. Sharing a 60s budget means a FetchStats that took 59.9s
 	// hands this ~100ms and the request is cancelled mid-flight — so a
 	// slow GraphQL call would fail the run for a reason that has nothing
 	// to do with the events endpoint, and the slower the account the more

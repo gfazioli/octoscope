@@ -2063,7 +2063,7 @@ func (m Model) nextRefreshDelay() time.Duration {
 	return m.interval
 }
 
-// fetchCmd runs FetchStats (via fetchStatsWithRetry — 30s timeout per
+// fetchCmd runs FetchStats (via fetchStatsWithRetry — a timeout per
 // attempt, transient-5xx retry) and packs the result in a fetchMsg.
 // Returning a command rather than calling directly keeps the network off
 // BubbleTea's synchronous update loop. A variable rather than a function
@@ -2076,12 +2076,6 @@ var fetchCmd = func(client *github.Client) tea.Cmd {
 		return fetchMsg{stats: stats, err: err, at: time.Now()}
 	}
 }
-
-// fetchStatsTimeout bounds each attempt of the dashboard fetch. The
-// query is content-heavy on busy accounts (~9s on a 74-repo profile),
-// so the budget is generous; a 5xx comes back fast, so the retries add
-// only their backoff, not a full timeout each.
-const fetchStatsTimeout = 30 * time.Second
 
 // fetchStatsWithRetry calls FetchStats under github.RetryTransient, the
 // policy the non-interactive report shares: ONLY a transient server or
@@ -2101,7 +2095,7 @@ var dashboardBackoff = github.TransientBackoff
 // retryDashboardFetch is fetchStatsWithRetry minus the concrete client,
 // which has no seam a test could point at a failing server.
 func retryDashboardFetch(fetch func(context.Context) (*github.Stats, error)) (*github.Stats, error) {
-	return github.RetryTransient(fetch, github.TransientAttempts, dashboardBackoff, fetchStatsTimeout)
+	return github.RetryTransient(fetch, github.TransientAttempts, dashboardBackoff, github.FetchStatsTimeout)
 }
 
 // tickCmd is tea.Tick with a tickMsg envelope stamped with the
