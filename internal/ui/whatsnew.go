@@ -108,15 +108,15 @@ var whatsNew043 = whatsNewEntry{
 	items: []whatsNewItem{
 		{
 			title: "A proxy that says no is named",
-			desc:  "Behind an HTTP proxy that refused the connection, octoscope said \"GitHub had a hiccup\" and tried again. GitHub had never been asked. The screen now names the proxy and the status it answered, 502 and 407 alike, and no longer retries on the spot what the proxy would refuse again.",
+			desc:  "Behind an HTTP proxy that answered 502, octoscope said \"GitHub had a hiccup\" and tried again. GitHub had never been asked. The screen now names the proxy and the status it answered, 502 and 407 alike, and no longer retries on the spot what the proxy would refuse again.",
 		},
 		{
 			title: "A dropped request is not a rejected token",
-			desc:  "When GitHub drops a request mid-flight, the error carries the number of the stream it was on. On number 401 octoscope read a rejected token, took the dashboard down and asked you for a new one. A status code now counts only where it is one, so a drop is retried like any other blip.",
+			desc:  "When GitHub drops a request mid-flight, the error carries the number of the stream it was on. On number 401 octoscope would have read a rejected token, taken the dashboard down and asked you for a new one. A status code now counts only where it is one, so a drop is retried like any other blip.",
 		},
 		{
 			title: "Repositories arrive in smaller pages",
-			desc:  "On a large account, 100 repositories at a time took about 7 of the 10 seconds GitHub gives a request, and one request in 30 ran out and had to start over. They come 50 at a time now: half the time each, and the whole refresh takes what it did. Accounts with more than about 420 repositories load now; before, they never did.",
+			desc:  "On a large account, 100 repositories at a time took about 7 of the 10 seconds GitHub gives a request, and one request in 30 ran out and had to start over. They come 50 at a time now: half the time each, and the whole refresh takes what it did. Accounts with more than about 420 repositories, forks aside, load now; before, they never did.",
 		},
 	},
 }
