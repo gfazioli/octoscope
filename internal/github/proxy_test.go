@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -155,6 +156,33 @@ func TestHungRequestEndsAtTheRequestTimeout(t *testing.T) {
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("gave up after %v", d)
+	}
+}
+
+// Watched repositories load in batches, and on a network that answers
+// nothing only the first batch is waited for: the dashboard's error is not
+// held back by a second one.
+func TestHungWatchedReposWaitOnce(t *testing.T) {
+	was := requestTimeout
+	requestTimeout = 100 * time.Millisecond
+	defer func() { requestTimeout = was }()
+
+	var asked atomic.Int64
+	hang := make(chan struct{})
+	c := newRoutingGQLClient(t, func(string) (int, string) { asked.Add(1); <-hang; return 200, `{}` })
+	defer close(hang)
+	c.rest.Timeout = requestTimeout
+
+	var refs []string
+	for i := range 3 * watchedRepoConcurrency {
+		refs = append(refs, fmt.Sprintf("octocat/r%d", i))
+	}
+	repos, skipped := c.FetchWatchedRepos(context.Background(), refs)
+	if len(repos) != 0 || len(skipped) != 0 {
+		t.Errorf("got %d repositories and %d skipped refs from a network that answers nothing", len(repos), len(skipped))
+	}
+	if n := asked.Load(); n == 0 || n > watchedRepoConcurrency {
+		t.Errorf("%d requests went out, want the first batch of %d at most", n, watchedRepoConcurrency)
 	}
 }
 

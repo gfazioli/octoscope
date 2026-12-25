@@ -121,6 +121,11 @@ const watchedRepoConcurrency = 10
 // 5xx, rate limit) are dropped for this refresh without being
 // flagged: a flaky round-trip is not config rot.
 //
+// The whole list gets the time a single request does. It loads in batches,
+// and on a network that answers nothing each batch would otherwise wait
+// out its own requestTimeout, holding the dashboard's error back for
+// repositories that only decorate it.
+//
 // Order is preserved in both slices: each matches the input
 // order, so the Watched section and the skipped notice render in
 // the order the user wrote in their config file.
@@ -128,6 +133,8 @@ func (c *Client) FetchWatchedRepos(ctx context.Context, refs []string) ([]Repo, 
 	if len(refs) == 0 {
 		return nil, nil
 	}
+	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
+	defer cancel()
 	out := make([]Repo, len(refs))
 	ok := make([]bool, len(refs))
 	skipped := make([]bool, len(refs))

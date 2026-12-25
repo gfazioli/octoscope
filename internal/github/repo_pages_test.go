@@ -55,7 +55,8 @@ func (p *pagedRepos) route(body string) (int, string) {
 }
 
 // The whole walk fits in the time one attempt is given: ten pages at the
-// slowest page measured, 4.3 s (#283). With 30 s an account with 500
+// slowest page measured, 4.3 s on a public account with more than 500
+// repositories (#283). With 30 s an account with 500
 // repositories never loaded.
 func TestTheFetchTimeoutCoversTheWalk(t *testing.T) {
 	const slowestPage = 4300 * time.Millisecond

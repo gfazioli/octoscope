@@ -24,18 +24,17 @@ const (
 // (#283), so one 30 s bound over everything meant that an account with
 // more than about 420 never loaded at all, while a request that hangs has
 // no business holding the screen for longer than that.
-const (
-	FetchStatsTimeout = 60 * time.Second
-	requestTimeout    = 30 * time.Second
-)
+const FetchStatsTimeout = 60 * time.Second
+
+var requestTimeout = 30 * time.Second // a variable for the test that waits it out
 
 // RetryTransient runs fetch up to `attempts` times, retrying ONLY a
 // transient ReasonServer error (5xx — typically a 502 — or an HTTP/2
 // transport failure) after `backoff`, doubled each round. Success and
 // every other error class (auth, rate-limit, not-found, network/timeout,
 // unknown) return immediately — retrying those is pointless. Each
-// attempt gets its own `timeout`: a 5xx comes back fast, so retries cost
-// only the backoff, not a full timeout each. (A 5xx that instead hangs
+// attempt gets its own `timeout`: a 5xx mostly comes back fast, so a retry
+// costs the backoff and the pages already walked, not a full timeout. (A 5xx that instead hangs
 // to the per-attempt deadline isn't really transient; that's the worst
 // case, ~attempts×timeout, and the deadline itself classifies as
 // ReasonNetwork, so it is not retried again.)
