@@ -271,9 +271,8 @@ type reportRequest struct {
 // dashboard fetch.
 // reportSource is the part of *github.Client that the non-interactive
 // report actually uses. It exists so runNonInteractive can be driven by a
-// test: the concrete client resolves its own transport in github.New —
-// an oauth2 client when a token is found, http.DefaultClient when none is
-// — and points it at api.github.com, with no seam a test could redirect.
+// test: the concrete client builds its own transport in github.New and
+// points it at api.github.com, with no seam a test could redirect.
 // So no test could assert that --activity really issues a request. Both
 // review passes on #186 landed on the same gap: every test stayed green
 // with the FetchEvents call deleted.

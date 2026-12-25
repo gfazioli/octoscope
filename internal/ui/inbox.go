@@ -685,6 +685,8 @@ func inboxErrorHint(reason github.FetchErrorReason) string {
 		return "Rate-limited — try again shortly."
 	case github.ReasonNetwork:
 		return "The request did not reach GitHub."
+	case github.ReasonProxy:
+		return "Your proxy refused the connection, so the request did not reach GitHub."
 	case github.ReasonServer:
 		return "GitHub answered with a server error."
 	}

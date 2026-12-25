@@ -315,9 +315,8 @@ func outcomeOfStatus(code int, h http.Header, latency time.Duration) outcome {
 // this request? Only an HTTP/2 error that came from the peer says so.
 // Everything else that reads like a server error is this side's: a
 // connection net/http closed, lost or could not establish ("http2: client
-// ..."), or a proxy refusing the CONNECT, which Go reports as an error
-// whose text is the proxy's status ("Bad Gateway"). Those never reached
-// GitHub, or cannot say they did.
+// ..."), or a proxy refusing the CONNECT (ProxyRefusedError). Those never
+// reached GitHub, or cannot say they did.
 func outcomeOfErr(ctx context.Context, err error) outcome {
 	if errors.Is(err, context.Canceled) || ctx.Err() == context.Canceled {
 		return outcomeCanceled

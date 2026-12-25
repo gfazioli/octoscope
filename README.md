@@ -423,9 +423,10 @@ primary limit has no reset time yet, so it retries at the interval.
 
 When a refresh fails, the dashboard stays on screen and the footer says
 **why** — `rate-limited · retry at 14:23`, `token rejected · check
-$GITHUB_TOKEN`, `offline · retrying`, or `github errored · retrying` —
-so you know whether to wait, fix auth, or check the network, followed by
-how old what you are looking at is (`updated 2m5s ago`). The full-screen
+$GITHUB_TOKEN`, `offline · retrying`, `proxy refused the connection ·
+retrying`, or `github errored · retrying` — so you know whether to wait,
+fix auth, or check the network, followed by how old what you are looking
+at is (`updated 2m5s ago`). The full-screen
 error appears only when there is nothing to show yet (v0.39.0+; before,
 any failed refresh replaced the dashboard with it).
 
@@ -435,6 +436,11 @@ short backoff before the error ever reaches the screen (v0.17.0). The
 full-screen error view now reads as a clean, human sentence instead of a
 raw stack of `502 Bad Gateway` HTML, so a passing blip no longer looks
 like a broken app.
+
+Behind an HTTP proxy (`HTTPS_PROXY`), a proxy that refuses the connection
+is named as the proxy, with the status it answered (v0.43.0+). GitHub
+never saw that request, so it is not retried on the spot as one of
+GitHub's hiccups.
 
 Press **`%`** (v0.18.0+) for the **rate-limit detail panel**: a
 per-resource breakdown of every REST + GraphQL budget — used, remaining
@@ -776,8 +782,8 @@ the `502` its gateway answers on a bad moment — or a dropped HTTP/2
 stream is tried up to three times in all, with a short backoff between
 attempts, exactly as the dashboard does, so a scheduled run rides out
 the same blips (since v0.38.0; before, the first one failed the run). A
-rejected token, a rate limit, a user that does not exist or a network
-timeout fails at once. Either way a failed run exits with status `1`,
+rejected token, a rate limit, a user that does not exist, a proxy that
+refuses the connection or a network timeout fails at once. Either way a failed run exits with status `1`,
 the reason on standard error and nothing on standard output.
 
 A run that succeeded also says what its own requests met on the way,

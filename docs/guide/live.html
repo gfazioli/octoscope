@@ -64,6 +64,7 @@
           <li><code>token rejected · check $GITHUB_TOKEN</code> — fix auth (or <code>run gh auth refresh</code>).</li>
           <li><code>token lacks a scope</code> — the missing scope is named.</li>
           <li><code>offline · retrying</code> / <code>github errored · retrying</code> — network or gateway; it keeps trying.</li>
+          <li><code>proxy refused the connection · retrying</code> — your HTTP proxy said no and GitHub was never asked; the full-screen error gives the status it answered (v0.43.0+).</li>
         </ul>
         <p>A <code>watch_repos</code> entry that no longer resolves (renamed, deleted, gone private) surfaces a small notice naming the stale ref, instead of silently vanishing.</p>
 

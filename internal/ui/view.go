@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -376,6 +377,14 @@ func fetchErrorMessage(reason github.FetchErrorReason, err error, rl *github.Rat
 			"GitHub accepted the token but denied access — a fine-grained token may need a broader permission, or your account may lack access to the resource. Review the token at " + tokensSettingsURL + " or check your access, then press r."
 	case github.ReasonNetwork:
 		return "Network error", "Couldn't reach GitHub (network issue or timeout). Check your connection and press r."
+	case github.ReasonProxy:
+		answer := "refused it"
+		var refused *github.ProxyRefusedError
+		if errors.As(err, &refused) {
+			answer = "answered " + refused.Status()
+		}
+		return "Your proxy refused the connection",
+			"It " + answer + ", so the request never reached GitHub. Check HTTPS_PROXY or the proxy itself, then press r."
 	default:
 		return "Could not fetch stats", cleanErr(err)
 	}
@@ -1314,6 +1323,8 @@ func renderErrorLine(m Model) string {
 		return errorStyle.Render("token lacks a scope or permission")
 	case github.ReasonNetwork:
 		return warn.Render("offline · retrying")
+	case github.ReasonProxy:
+		return warn.Render("proxy refused the connection · retrying")
 	case github.ReasonServer:
 		return warn.Render("github errored · retrying")
 	default:
