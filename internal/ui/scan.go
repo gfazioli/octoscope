@@ -638,7 +638,7 @@ func fingerprintToBaseline(fp github.ScanFingerprint) config.BaselineFingerprint
 // scanFetchTimeout is generous: a scan is a bounded REST fan-out (one
 // tree per branch + a few blobs) on top of one GraphQL round-trip, so
 // it can run longer than a single detail query on a many-branched
-// repo. Matches the dashboard fetch ceiling.
+// repo.
 const scanFetchTimeout = 30 * time.Second
 
 // fetchRepoScanCmd builds the BubbleTea command that runs the scan off

@@ -932,9 +932,9 @@ clock), `resets` (an HTTP/2 stream or connection GitHub dropped) and
 because they are not evidence about GitHub's health: `gateway_timeouts` is
 a 5xx at that clock, usually the weight of the query itself;
 `rate_limited` is the hourly budget spent; `no_answer` got no answer at
-all (DNS, TCP, TLS, a proxy that refused, a deadline). A request octoscope cancelled itself is
-not counted. A failed run prints nothing on standard output, so these
-counts only ever describe runs that succeeded.
+all (DNS, TCP, TLS, a proxy that refused, a deadline). A request octoscope
+cancelled itself is not counted. A failed run prints nothing on standard
+output, so these counts only ever describe runs that succeeded.
 
 The sponsor totals are separate from the lists on purpose: both lists are
 capped, so comparing `len(sponsors)` against "how many sponsors do I have"
