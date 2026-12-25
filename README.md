@@ -783,8 +783,9 @@ stream is tried up to three times in all, with a short backoff between
 attempts, exactly as the dashboard does, so a scheduled run rides out
 the same blips (since v0.38.0; before, the first one failed the run). A
 rejected token, a rate limit, a user that does not exist, a proxy that
-refuses the connection or a network timeout fails at once. Either way a failed run exits with status `1`,
-the reason on standard error and nothing on standard output.
+refuses the connection or a network timeout fails at once. Either way a
+failed run exits with status `1`, the reason on standard error and
+nothing on standard output.
 
 A run that succeeded also says what its own requests met on the way,
 retries included (v0.42.0+): `--json` in
@@ -931,7 +932,7 @@ clock), `resets` (an HTTP/2 stream or connection GitHub dropped) and
 because they are not evidence about GitHub's health: `gateway_timeouts` is
 a 5xx at that clock, usually the weight of the query itself;
 `rate_limited` is the hourly budget spent; `no_answer` got no answer at
-all (DNS, TCP, TLS, a deadline). A request octoscope cancelled itself is
+all (DNS, TCP, TLS, a proxy that refused, a deadline). A request octoscope cancelled itself is
 not counted. A failed run prints nothing on standard output, so these
 counts only ever describe runs that succeeded.
 
