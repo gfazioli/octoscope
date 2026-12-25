@@ -68,7 +68,11 @@ account, leaving ~3.5 s for additions.
    still needed.
 6. Transient 5xx and HTTP/2 transport errors classify as `ReasonServer` in
    `classifyErr`; fetch paths wrap in `RetryTransient` (`retry.go`), which
-   retries only that. Teach new transport error strings to `classifyErr`.
+   retries only that. Teach new transport error strings to `classifyErr`,
+   and never match a status's digits loose in it: stream numbers, URLs and
+   GitHub's request IDs carry the same digits (#282, `httpStatusOf`). A
+   proxy's refused `CONNECT` is `ReasonProxy`, told apart by the transport
+   and not by its text (#281, `proxy.go`).
    A query that times out on its own weight is not transient: fix it,
    don't lean on the retry.
 
