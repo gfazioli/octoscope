@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gfazioli/octoscope/internal/github"
 )
@@ -15,18 +16,23 @@ import (
 // fakeSweep stands in for the client: a dashboard to list, and a
 // sweep that records what it was asked to scan.
 type fakeSweep struct {
-	stats      *github.Stats
-	statsErr   error
-	publicOnly bool
-	watch      []string
-	asked      []github.SweepTarget
-	account    []github.Repo
-	results    func([]github.SweepTarget) []github.SweepResult
+	stats    *github.Stats
+	statsErr error
+	// statsBudget is the time FetchStats was given on its last call.
+	statsBudget time.Duration
+	publicOnly  bool
+	watch       []string
+	asked       []github.SweepTarget
+	account     []github.Repo
+	results     func([]github.SweepTarget) []github.SweepResult
 }
 
-func (f *fakeSweep) FetchStats(context.Context) (*github.Stats, error) { return f.stats, f.statsErr }
-func (f *fakeSweep) PublicOnly() bool                                  { return f.publicOnly }
-func (f *fakeSweep) WatchRepos() []string                              { return f.watch }
+func (f *fakeSweep) FetchStats(ctx context.Context) (*github.Stats, error) {
+	f.statsBudget = budgetOf(ctx)
+	return f.stats, f.statsErr
+}
+func (f *fakeSweep) PublicOnly() bool     { return f.publicOnly }
+func (f *fakeSweep) WatchRepos() []string { return f.watch }
 func (f *fakeSweep) SweepScan(_ context.Context, t []github.SweepTarget, account []github.Repo) []github.SweepResult {
 	f.asked = t
 	f.account = account

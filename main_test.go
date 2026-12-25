@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -235,6 +236,39 @@ func TestParseArgsInbox(t *testing.T) {
 	})
 }
 
+// budgetOf is the time left on ctx, to the second; 0 when it has no
+// deadline.
+func budgetOf(ctx context.Context) time.Duration {
+	d, ok := ctx.Deadline()
+	if !ok {
+		return 0
+	}
+	return time.Until(d).Round(time.Second)
+}
+
+// --plain, --json and --scan give the dashboard fetch the time the
+// dashboard does. With less, an account of 500 repositories fails in a
+// script and loads on screen.
+func TestOneShotRunsGiveTheFetchItsWholeTimeout(t *testing.T) {
+	report := &fakeSource{stats: &github.Stats{Login: "octocat"}}
+	for _, asJSON := range []bool{false, true} {
+		report.statsBudget = 0
+		if err := runNonInteractive(io.Discard, report, reportRequest{json: asJSON}); err != nil {
+			t.Fatal(err)
+		}
+		if report.statsBudget != github.FetchStatsTimeout {
+			t.Errorf("json=%v: FetchStats had %v, want %v", asJSON, report.statsBudget, github.FetchStatsTimeout)
+		}
+	}
+	sweep := &fakeSweep{stats: &github.Stats{Login: "octocat"}, results: func([]github.SweepTarget) []github.SweepResult { return nil }}
+	if err := runSweep(io.Discard, io.Discard, sweep, false); err != nil {
+		t.Fatal(err)
+	}
+	if sweep.statsBudget != github.FetchStatsTimeout {
+		t.Errorf("--scan: FetchStats had %v, want %v", sweep.statsBudget, github.FetchStatsTimeout)
+	}
+}
+
 // fakeSource counts what runNonInteractive actually asks for. Both review
 // passes on #186 made the same point about the first version of these
 // tests: they called AttachEvents directly, so deleting the FetchEvents
@@ -247,18 +281,20 @@ func TestParseArgsInbox(t *testing.T) {
 type fakeSource struct {
 	stats      *github.Stats
 	statsCalls int
-	statsFail  []error
-	events     []github.Event
-	eventCalls int
-	eventLogin string
-	eventsErr  error
-	eventsFail []error
-	inbox      []github.Notification
-	inboxCalls int
-	inboxErr   error
-	inboxFail  []error
-	publicOnly bool
-	traffic    github.TrafficCounts
+	// statsBudget is the time FetchStats was given on its last call.
+	statsBudget time.Duration
+	statsFail   []error
+	events      []github.Event
+	eventCalls  int
+	eventLogin  string
+	eventsErr   error
+	eventsFail  []error
+	inbox       []github.Notification
+	inboxCalls  int
+	inboxErr    error
+	inboxFail   []error
+	publicOnly  bool
+	traffic     github.TrafficCounts
 	// trafficPerCall is the requests each fetch adds to traffic, so a
 	// test can tell a snapshot taken last from one taken early.
 	trafficPerCall int
@@ -274,7 +310,8 @@ func popFail(q *[]error) error {
 	return err
 }
 
-func (f *fakeSource) FetchStats(context.Context) (*github.Stats, error) {
+func (f *fakeSource) FetchStats(ctx context.Context) (*github.Stats, error) {
+	f.statsBudget = budgetOf(ctx)
 	f.statsCalls++
 	f.traffic.Requests += f.trafficPerCall
 	if err := popFail(&f.statsFail); err != nil {
