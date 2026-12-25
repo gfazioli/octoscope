@@ -42,8 +42,10 @@ clock. Measurements and incidents behind them:
 
 GitHub's gateway kills any request not done in 10 s (502/504) and charges
 the primary rate limit for the next hour; `rateLimit.cost` reads 1 either
-way and is not the dial. `repoFields` already spends ~6.5 s on a 91-repo
-account, leaving ~3.5 s for additions.
+way and is not the dial. A page's time is the number of repositories on
+it, so the repository walks page at 50 (#283): `repoFields` spends
+3.2–4.2 s a page there, where 100 a page spent 6.6–8.6 s and failed about
+1 request in 30. The walk as a whole takes as long either way.
 
 1. `FetchStats` (`client.go`) runs parallel branches via goroutines +
    `sync.WaitGroup` (currently eight); latency tracks the slowest branch.
@@ -63,7 +65,7 @@ account, leaving ~3.5 s for additions.
    star-history walk).
 4. A new field: run the full query five times on the busiest account and
    read the spread against 10 s; one green run near the clock proves
-   nothing. Past ~7 s on the list fetch it gets its own branch.
+   nothing. Past ~6 s a page on the list fetch it gets its own branch.
 5. Per-repo data goes in the detail view first; add a list column only if
    still needed.
 6. Transient 5xx and HTTP/2 transport errors classify as `ReasonServer` in

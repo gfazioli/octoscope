@@ -135,7 +135,4 @@ func TestRepoCommitQueryShape(t *testing.T) {
 	if got := year.Tag.Get("graphql"); !strings.Contains(got, "since: $since") || !strings.Contains(got, "author: $authorFilter") {
 		t.Errorf("authoredYear tag %q must filter by $since and $authorFilter", got)
 	}
-	if maxRepoCommitPages != 2*maxRepoPages {
-		t.Errorf("maxRepoCommitPages = %d, want 2×maxRepoPages so both walks cover the same 500 repos", maxRepoCommitPages)
-	}
 }

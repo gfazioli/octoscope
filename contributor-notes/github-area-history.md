@@ -122,6 +122,21 @@ Two numbers to carry, both from the maintainer's 91-repo account:
   three 502s in five runs**. The first run passed, at 9.8 s. A single
   green run of a query near the clock proves nothing — run five.
 
+In December the first number came due (#283). Over 28 hours of daily use
+`repoFields` at 100 a page was killed at the clock 29 times in 900 and
+`repoCIFields` 3 times, every one at 10.56–11.39 s. Both walks page at 50
+since v0.43.0. Five runs of each on the same account, by then past 100
+repositories, first page, seconds:
+
+| query | 100 a page | 50 a page | whole walk, 100 | whole walk, 50 |
+| --- | --- | --- | --- | --- |
+| `repoFields` | 6.6–8.6 | 3.2–4.2 | 7.3–9.3 | 7.2–8.5 |
+| `repoCIFields` | 5.7–7.6 | 2.7–4.1 | 6.3–8.2 | 6.3–8.3 |
+
+The same on a public account with more than 500: 34–36 s for the 500 the
+walk covers, at either page size. Time follows the repositories asked for,
+not the requests, so a smaller page costs nothing but one point each.
+
 These patterns hit that clock on a ~74-repo account in early 2026 and
 again on 91 repos in September, always as HTTP 502 *from the proxy*:
 
@@ -144,8 +159,8 @@ again on 91 repos in September, always as HTTP 502 *from the proxy*:
    currently up to **eight** as of v0.38.0:
    1. `profileFields` — profile, counters, open PR/Issue nodes,
       contribution calendar
-   2. `repoFields` — `repositories(first: 100)` with full nested
-      fields
+   2. `repoFields` — `repositories(first: 50)` with full nested
+      fields (100 a page until v0.43.0)
    3. `repoCIFields` — CI rollup state + latest release per repo
       (split from repoFields after v0.13.0 inline attempt 502'd)
    4. `watch_repos` fan-out (v0.14.0, gated on `len(watchRefs) > 0`)

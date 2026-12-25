@@ -949,11 +949,17 @@ type profileFields struct {
 }
 
 // repoFields is the second half of the split: the heavy
-// `repositories(first: 100)` payload with per-repo languages,
-// open-issue / open-PR counters, etc. Lives in its own query so
-// the combined complexity stays under GitHub's gateway threshold
-// (the moment when 100 repos × the full nested field set started
-// returning 502 was the trigger for splitting at all).
+// `repositories` payload with per-repo languages, open-issue /
+// open-PR counters, etc. Lives in its own query so each request stays
+// under GitHub's 10-second gateway clock (the moment when 100 repos ×
+// the full nested field set started returning 502 was the trigger for
+// splitting at all).
+//
+// It pages at 50, as repoCIFields and repoCommitFields do: a page takes
+// as long as the repositories on it, and at 100 a large account ran into
+// the clock about once in 30 requests (#283). The whole walk takes as
+// long either way; the measurements are in
+// contributor-notes/github-area-history.md.
 type repoFields struct {
 	Repositories struct {
 		TotalCount githubv4.Int
@@ -996,7 +1002,7 @@ type repoFields struct {
 			HasNextPage githubv4.Boolean
 			EndCursor   githubv4.String
 		}
-	} `graphql:"repositories(first: 100, after: $reposCursor, ownerAffiliations: OWNER, isFork: false)"`
+	} `graphql:"repositories(first: 50, after: $reposCursor, ownerAffiliations: OWNER, isFork: false)"`
 }
 
 // repoCIFields is the third parallel query introduced in v0.13.0
@@ -1014,6 +1020,8 @@ type repoFields struct {
 // instead of opening a fourth parallel goroutine — the extra
 // connection access is small relative to splitting cost, and
 // keeps mergeRateLimit3 / extractStats signatures unchanged.
+//
+// Pages at 50, like repoFields and for its reason (#283).
 type repoCIFields struct {
 	Repositories struct {
 		Nodes []struct {
@@ -1038,7 +1046,7 @@ type repoCIFields struct {
 			HasNextPage githubv4.Boolean
 			EndCursor   githubv4.String
 		}
-	} `graphql:"repositories(first: 100, after: $ciCursor, ownerAffiliations: OWNER, isFork: false)"`
+	} `graphql:"repositories(first: 50, after: $ciCursor, ownerAffiliations: OWNER, isFork: false)"`
 }
 
 // repoCommitFields is the seventh dashboard branch (#70): per owned
@@ -1046,16 +1054,15 @@ type repoCIFields struct {
 // branch in the last year. It is the same authoredYear field the repo
 // drill-in already uses, lifted to the list.
 //
-// It is a query of its own, and it pages at 50 rather than 100, for a
-// measured reason. GitHub counts each repository's history on request,
-// and asking for this field inline on repoFields pushed that query from
-// 6.5 s to 8–11 s on a 91-repo account — past the gateway's 10-second
-// limit three times in five. Standalone over the same 91 repos it took
-// 4.4–6.2 s, which is 44–62 % of the limit at 100 per page; halving the
-// page keeps each request well clear of the clock as accounts grow. A
-// timeout is also not free (GitHub docks the rate limit for the next
-// hour after one), so this branch prefers more small requests to one
-// that flirts with the cut-off.
+// It is a query of its own, and it pages at 50, for a measured reason.
+// GitHub counts each repository's history on request, and asking for this
+// field inline on repoFields pushed that query from 6.5 s to 8–11 s on a
+// 91-repo account — past the gateway's 10-second limit three times in
+// five. Standalone over the same 91 repos it took 4.4–6.2 s, which is
+// 44–62 % of the limit at 100 per page; halving the page keeps each
+// request well clear of the clock as accounts grow. A timeout is also not
+// free (GitHub docks the rate limit for the next hour after one), so this
+// branch prefers more small requests to one that flirts with the cut-off.
 type repoCommitFields struct {
 	Repositories struct {
 		Nodes []struct {
@@ -1077,11 +1084,6 @@ type repoCommitFields struct {
 	} `graphql:"repositories(first: 50, after: $commitsCursor, ownerAffiliations: OWNER, isFork: false)"`
 }
 
-// maxRepoCommitPages bounds the commit-count walk. Twice maxRepoPages
-// because this query pages at 50, so the two walks cover the same 500
-// repositories.
-const maxRepoCommitPages = 2 * maxRepoPages
-
 // fetchRepoCommitFieldsPaged walks repoCommitFields with the viewer's
 // node ID as the author filter. Callers gate on ensureViewerID first:
 // an empty CommitAuthor is rejected by GitHub as invalid input, and the
@@ -1096,7 +1098,7 @@ func (c *Client) fetchRepoCommitFieldsPaged(ctx context.Context, viewerID github
 	id := viewerID
 	authorFilter := githubv4.CommitAuthor{ID: &id}
 
-	for page := 0; page < maxRepoCommitPages; page++ {
+	for page := 0; page < maxRepoPages; page++ {
 		var (
 			cf  repoCommitFields
 			rl  rateLimitFields
@@ -1145,18 +1147,18 @@ func (c *Client) fetchRepoCommitFieldsPaged(ctx context.Context, viewerID github
 	return acc, lastRL, nil
 }
 
-// maxRepoPages bounds repositories pagination. Pages are sequential
+// maxRepoPages bounds the three repository walks, which all page at 50,
+// so they cover the same 500 repositories. Pages are sequential
 // (each needs the previous page's endCursor), so the page count
 // multiplies the dashboard-fetch wall-clock against the 30s timeout in
-// model.go. 5 × 100 = 500 repos fits comfortably and covers the vast
-// majority of accounts; beyond 500 the aggregates are still far closer
-// to the truth than the old hard 100 cap — a pathological account just
-// isn't walked to the very end, which beats timing the whole fetch out.
+// model.go. 500 covers the vast majority of accounts; beyond it the
+// aggregates are still far closer to the truth than the old hard 100
+// cap — a pathological account just isn't walked to the very end.
 // Mirrors the bounded-fan-out discipline used for watched repos and
 // star history.
-const maxRepoPages = 5
+const maxRepoPages = 10
 
-// fetchRepoFieldsPaged walks repositories(first: 100) with cursor
+// fetchRepoFieldsPaged walks repoFields with cursor
 // pagination and accumulates every page's nodes into a single
 // repoFields, so extractStats aggregates stars / forks / open
 // issues+PRs / languages across the user's entire repo set rather than
@@ -1735,7 +1737,7 @@ func (c *Client) extractStats(p profileFields, r repoFields, ci repoCIFields, co
 	// release header (v0.14.0). Both keyed on the canonical
 	// "owner/name" string; bare Name isn't unique once orgs
 	// enter the picture. Nodes are bounded by the
-	// repositories(first: 100) cap, so the maps stay small.
+	// maxRepoPages cap, so the maps stay small.
 	ciByNameWithOwner := make(map[string]string, len(ci.Repositories.Nodes))
 	type releaseSummary struct {
 		tag         string
